@@ -2,26 +2,29 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>UNIVERSAL FLIGHT BOARD</title>
-    <!-- Leaflet.js (地図表示用) -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="flight-engine.js"></script>
     <style>
         body { background-color: #030712; color: #f1f5f9; font-family: 'Courier New', Courier, monospace, sans-serif; margin: 0; padding: 12px; height: 100vh; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; }
-        header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1f2937; padding-bottom: 8px; margin-bottom: 12px; flex-shrink: 0; gap: 10px; flex-wrap: wrap;}
+        header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1f2937; padding-bottom: 8px; margin-bottom: 12px; flex-shrink: 0; gap: 10px; flex-wrap: wrap; }
         .header-left { display: flex; align-items: center; gap: 12px; }
-        .live-dot { width: 10px; height: 10px; background-color: #10b981; border-radius: 50%; box-shadow: 0 0 10px #10b981; animation: pulse 1.6s infinite; flex-shrink: 0;}
+        .live-dot { width: 10px; height: 10px; background-color: #10b981; border-radius: 50%; box-shadow: 0 0 10px #10b981; animation: pulse 1.6s infinite; flex-shrink: 0; }
         @keyframes pulse { 0% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.85); } 100% { opacity: 1; transform: scale(1); } }
-        h1 { margin: 0; font-size: 19px; color: #fbbf24; letter-spacing: 2px; text-shadow: 0 0 12px rgba(251, 191, 36, 0.4); white-space: nowrap;}
+        h1 { margin: 0; font-size: 19px; color: #fbbf24; letter-spacing: 2px; text-shadow: 0 0 12px rgba(251, 191, 36, 0.4); white-space: nowrap; }
         
         .location-controls { display: flex; gap: 4px; align-items: center; background: #0b0f19; padding: 4px 10px; border-radius: 6px; border: 1px solid #1f2937; }
-        .location-controls input { width: 70px; background: #020617; border: 1px solid #374151; color: #fff; font-size: 12px; padding: 4px; border-radius: 3px; text-align: center; }
+        .location-controls input { width: 72px; background: #020617; border: 1px solid #374151; color: #fff; font-size: 12px; padding: 4px; border-radius: 3px; text-align: center; }
         .location-controls .btn-update { background: #0284c7; color: white; border: none; padding: 4px 8px; font-size: 11px; border-radius: 3px; cursor: pointer; font-weight: bold; }
         .location-controls .btn-update:hover { background: #0369a1; }
         .location-controls .btn-gps { background: #059669; color: white; border: none; padding: 4px 6px; font-size: 11px; border-radius: 3px; cursor: pointer; }
+        .btn-setup { background: #1f2937; color: #9ca3af; text-decoration: none; padding: 4px 7px; font-size: 11px; border-radius: 3px; border: 1px solid #374151; }
+        .btn-setup:hover { color: #fff; border-color: #6b7280; }
         
-        .header-right { display: flex; align-items: center; gap: 15px; }
-        .weather-panel { display: flex; gap: 14px; background: rgba(17, 24, 39, 0.6); padding: 6px 12px; border-radius: 6px; border: 1px solid #1f2937; font-size: 13px; color: #93c5fd; font-weight: bold; }
+        .header-right { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+        .weather-panel { display: flex; gap: 12px; background: rgba(17, 24, 39, 0.6); padding: 6px 12px; border-radius: 6px; border: 1px solid #1f2937; font-size: 13px; color: #93c5fd; font-weight: bold; }
         .weather-item span { color: #e2e8f0; margin-left: 4px; }
         .status { font-size: 12px; color: #6b7280; }
         
@@ -31,12 +34,12 @@
         
         .flap-card { background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 10px 25px rgba(0,0,0,0.8); padding: 14px 18px; flex-shrink: 0; }
         .flap-card.primary { border-color: #d97706; }
-        .top-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px dashed #1f2937; padding-bottom: 6px; }
+        .top-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px dashed #1f2937; padding-bottom: 6px; flex-wrap: wrap; gap: 4px; }
         .flight-phase-badge { background: #111827; color: #38bdf8; border: 1px solid #374151; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: bold; letter-spacing: 1px; }
         .airline-logo { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 11px; font-weight: bold; color: #ffffff; margin-right: 6px; }
         
-        .splitflap-display { display: inline-flex; gap: 3px; background: #000000; padding: 6px 8px; border-radius: 4px; border: 1px solid #262626; box-shadow: inset 0 0 10px rgba(0,0,0,0.9); perspective: 400px; }
-        .flap-char { position: relative; width: 24px; height: 40px; background: #141414; color: #fbbf24; font-size: 24px; font-weight: bold; text-align: center; line-height: 40px; border-radius: 3px; box-shadow: 0 2px 4px rgba(0,0,0,0.8); overflow: hidden; }
+        .splitflap-display { display: inline-flex; gap: 3px; background: #000000; padding: 6px 8px; border-radius: 4px; border: 1px solid #262626; box-shadow: inset 0 0 10px rgba(0,0,0,0.9); perspective: 400px; max-width: 100%; overflow-x: auto; }
+        .flap-char { position: relative; width: 24px; height: 40px; background: #141414; color: #fbbf24; font-size: 24px; font-weight: bold; text-align: center; line-height: 40px; border-radius: 3px; box-shadow: 0 2px 4px rgba(0,0,0,0.8); overflow: hidden; flex-shrink: 0; }
         .flap-char::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, 0.9); border-bottom: 1px solid rgba(255, 255, 255, 0.12); z-index: 5; }
         .flap-char.flip { animation: flipAnim 0.35s cubic-bezier(0.4, 0.0, 0.2, 1); }
         @keyframes flipAnim { 0% { transform: rotateX(0deg); } 50% { transform: rotateX(-90deg); } 100% { transform: rotateX(0deg); } }
@@ -48,37 +51,33 @@
         .radar-panel { background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; align-items: center; box-shadow: 0 8px 20px rgba(0,0,0,0.7); flex-shrink: 0; }
         .radar-title { font-size: 12px; color: #38bdf8; font-weight: bold; margin-bottom: 10px; border-bottom: 1px solid #1f2937; padding-bottom: 4px; width: 100%; text-align: center; }
         
-        /* レーダースクリーン */
-        .radar-screen { width: 85%; max-width: 360px; min-width: 250px; aspect-ratio: 1 / 1; border: 3px solid #0f172a; border-radius: 50%; position: relative; overflow: hidden; box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.9), 0 0 10px rgba(56, 189, 248, 0.2); }
-        
-        /* 下層地図（APIキー不要のESRI Dark Gray） */
-        #radar-map {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 1;
-            opacity: 0.5;
-            filter: brightness(80%) contrast(120%);
-        }
-
+        .radar-screen { width: 85%; max-width: 340px; min-width: 240px; aspect-ratio: 1 / 1; border: 3px solid #0f172a; border-radius: 50%; position: relative; overflow: hidden; box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.9), 0 0 10px rgba(56, 189, 248, 0.2); }
+        #radar-map { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; opacity: 0.5; filter: brightness(80%) contrast(120%); }
         .radar-grid-rings { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 50%; background-image: repeating-radial-gradient(transparent, transparent 15%, rgba(56, 189, 248, 0.15) 15.5%, transparent 16%); z-index: 5; pointer-events: none; }
         .radar-line-h { position: absolute; top: 50%; left: 0; right: 0; height: 1px; background: rgba(56, 189, 248, 0.25); z-index: 5; pointer-events: none; }
         .radar-line-v { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(56, 189, 248, 0.25); z-index: 5; pointer-events: none; }
         .radar-center { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; background: #38bdf8; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 10px #38bdf8; z-index: 20; pointer-events: none; }
-        .radar-sweep { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 50%; background: conic-gradient(from 0deg, rgba(56,189,248,0.7) 0deg, rgba(56,189,248,0.1) 60deg, transparent 90deg, transparent 360deg); animation: scan 4s linear infinite; pointer-events: none; z-index: 10;}
+        .radar-sweep { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 50%; background: conic-gradient(from 0deg, rgba(56,189,248,0.7) 0deg, rgba(56,189,248,0.1) 60deg, transparent 90deg, transparent 360deg); animation: scan 4s linear infinite; pointer-events: none; z-index: 10; }
         @keyframes scan { to { transform: rotate(360deg); } }
         
-        .radar-blip { position: absolute; width: 8px; height: 8px; background: #94a3b8; border-radius: 50%; transform: translate(-50%, -50%); z-index: 15; transition: all 1.5s ease-out; }
+        .radar-blip { position: absolute; width: 8px; height: 8px; background: #94a3b8; border-radius: 50%; transform: translate(-50%, -50%); z-index: 15; }
         .radar-blip.tgt { background: #facc15; width: 10px; height: 10px; box-shadow: 0 0 8px #facc15; }
         .radar-blip.tgt.primary { background: #f59e0b; width: 14px; height: 14px; box-shadow: 0 0 15px #f59e0b; }
-        .radar-label { position: absolute; font-size: 10px; color: #7dd3fc; background: rgba(2, 6, 23, 0.85); padding: 2px 4px; border: 1px solid rgba(56, 189, 248, 0.3); z-index: 16; transform: translate(8px, -10px); transition: all 1.5s ease-out; border-radius: 2px; }
+        .radar-label { position: absolute; font-size: 10px; color: #7dd3fc; background: rgba(2, 6, 23, 0.85); padding: 2px 4px; border: 1px solid rgba(56, 189, 248, 0.3); z-index: 16; transform: translate(8px, -10px); border-radius: 2px; }
         
-        .other-flights-panel { background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; padding: 10px; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden;}
-        .other-flight-item { background: #020617; border: 1px solid #1f2937; border-radius: 4px; padding: 8px; margin-bottom: 6px; display: flex; flex-direction: column; font-size: 11px;}
+        .other-flights-panel { background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; padding: 10px; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 150px; }
+        .other-flight-item { background: #020617; border: 1px solid #1f2937; border-radius: 4px; padding: 8px; margin-bottom: 6px; display: flex; flex-direction: column; font-size: 11px; }
         .other-badge { display: inline-block; padding: 1px 5px; border-radius: 2px; font-size: 10px; font-weight: bold; color: #fff; margin-right: 4px; }
         .standby-board { text-align: center; background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; padding: 20px; flex-grow: 1; display: flex; flex-direction: column; justify-content: center; }
+        .credits { font-size: 9px; color: #4b5563; text-align: right; margin-top: 6px; flex-shrink: 0; }
+
+        @media (max-width: 820px) {
+            body { height: auto; overflow-y: auto; }
+            .main-layout { grid-template-columns: 1fr; }
+            .left-column, .right-sidebar { height: auto; overflow-y: visible; }
+            .flap-char { width: 20px; height: 34px; font-size: 20px; line-height: 34px; }
+            .details-grid { grid-template-columns: repeat(2, 1fr); }
+        }
     </style>
 </head>
 <body>
@@ -93,10 +92,11 @@
         
         <div class="location-controls">
             <span style="font-size: 11px; color:#9ca3af; font-weight:bold;">観測地:</span>
-            <input type="text" id="board-lat" placeholder="緯度">
-            <input type="text" id="board-lon" placeholder="経度">
+            <input type="text" id="board-lat" inputmode="decimal" placeholder="緯度">
+            <input type="text" id="board-lon" inputmode="decimal" placeholder="経度">
             <button class="btn-update" onclick="updateLocation()">更新</button>
             <button class="btn-gps" onclick="getBoardLocation()" title="現在地を取得">📍</button>
+            <a href="index.html" class="btn-setup" title="詳細設定へ戻る">⚙</a>
         </div>
 
         <div class="header-right">
@@ -136,24 +136,52 @@
         </div>
     </div>
 
+    <div class="credits">Data: airplanes.live / adsb.lol / adsbdb.com | Weather: Open-Meteo | Map: Esri</div>
+
     <script>
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function isValidCoord(latVal, lonVal) {
+            return Number.isFinite(latVal) && Number.isFinite(lonVal) &&
+                   latVal >= -90 && latVal <= 90 &&
+                   lonVal >= -180 && lonVal <= 180;
+        }
+
         const urlParams = new URLSearchParams(window.location.search);
-        // カンマ混入を防ぐ安全処理
         let lat = (urlParams.get('lat') || "34.7855").replace(/,/g, '').trim();
         let lon = (urlParams.get('lon') || "135.4382").replace(/,/g, '').trim();
-        const bearings = urlParams.getAll('b').join(',');
+        const bearings = urlParams.getAll('b').filter(Boolean);
+
+        // 初期URLパラメータが範囲外なら伊丹へフォールバック
+        if (!isValidCoord(parseFloat(lat), parseFloat(lon))) {
+            lat = "34.7855";
+            lon = "135.4382";
+        }
         
         document.getElementById('board-lat').value = lat;
         document.getElementById('board-lon').value = lon;
 
-        setInterval(() => { document.getElementById('clock').innerText = new Date().toTimeString().split(' ')[0]; }, 1000);
-        let lastRoutes = {};
+        setInterval(() => {
+            document.getElementById('clock').innerText = new Date().toTimeString().split(' ')[0];
+        }, 1000);
 
-        // --- Leaflet 地図の初期化（APIキー不要の ESRI Dark Gray Canvas） ---
+        let lastRoutes = {};
+        let updateTimer = null;
+        let isUpdating = false;
+        const flightEngine = new UniversalFlightEngine();
+
         let map = null;
         function initRadarMap(cLat, cLon) {
             const numLat = parseFloat(cLat);
             const numLon = parseFloat(cLon);
+            if (!isValidCoord(numLat, numLon)) return;
 
             if (!map) {
                 map = L.map('radar-map', {
@@ -166,8 +194,6 @@
                     doubleClickZoom: false,
                     boxZoom: false
                 });
-
-                // APIキー不要・高信頼性のダークマップタイル
                 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
                     maxZoom: 16
                 }).addTo(map);
@@ -177,18 +203,32 @@
         }
 
         function updateLocation() {
-            lat = document.getElementById('board-lat').value.replace(/,/g, '').trim();
-            lon = document.getElementById('board-lon').value.replace(/,/g, '').trim();
+            const nextLat = document.getElementById('board-lat').value.replace(/,/g, '').trim();
+            const nextLon = document.getElementById('board-lon').value.replace(/,/g, '').trim();
+            const numLat = parseFloat(nextLat);
+            const numLon = parseFloat(nextLon);
+
+            if (!isValidCoord(numLat, numLon)) {
+                alert("緯度は -90〜90、経度は -180〜180 の範囲で入力してください。");
+                return;
+            }
+
+            lat = nextLat;
+            lon = nextLon;
             document.getElementById('board-lat').value = lat;
             document.getElementById('board-lon').value = lon;
 
-            let newUrl = new URL(window.location);
+            const newUrl = new URL(window.location);
             newUrl.searchParams.set('lat', lat);
             newUrl.searchParams.set('lon', lon);
             window.history.pushState({}, '', newUrl);
 
+            flightEngine.trackedFlights.clear();
+            flightEngine.lastApiFetch = 0;
+            flightEngine.lastWeatherFetch = 0;
+
             initRadarMap(lat, lon);
-            update();
+            scheduleNextUpdate(0);
         }
 
         function getBoardLocation() {
@@ -202,62 +242,77 @@
         }
 
         function renderFlap(text, id) {
-            let padded = (text || "").padEnd(12, ' ').slice(0, 12);
-            let prev = lastRoutes[id] || "";
+            const padded = String(text ?? "").padEnd(12, ' ').slice(0, 12);
+            const prev = lastRoutes[id] || "";
             let html = '<div class="splitflap-display">';
             for (let i = 0; i < padded.length; i++) {
-                let char = padded[i];
-                let cls = (prev[i] !== char) ? 'flip' : '';
-                html += `<div class="flap-char ${cls}">${char === ' ' ? '&nbsp;' : char}</div>`;
+                const char = padded[i];
+                const cls = (prev[i] !== char) ? 'flip' : '';
+                const safeChar = char === ' ' ? '&nbsp;' : escapeHtml(char);
+                html += `<div class="flap-char ${cls}">${safeChar}</div>`;
             }
             html += '</div>';
             lastRoutes[id] = padded;
             return html;
         }
 
+        function scheduleNextUpdate(delayMs = 3000) {
+            if (updateTimer) clearTimeout(updateTimer);
+            updateTimer = setTimeout(update, delayMs);
+        }
+
         async function update() {
+            if (isUpdating) return;
+            isUpdating = true;
+
             try {
-                let res = await fetch(`/api/flights?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&bearings=${encodeURIComponent(bearings)}`);
-                let data = await res.json();
+                const numLat = parseFloat(lat);
+                const numLon = parseFloat(lon);
+                if (!isValidCoord(numLat, numLon)) return;
+
+                const data = await flightEngine.updateFlights(numLat, numLon, bearings);
                 
                 document.getElementById('board-title').innerText = `${data.apt_code} FLIGHT BOARD`;
-                document.getElementById('provider-status').innerHTML = `BASE: ${data.apt_name}周辺 (対象: ${data.window_flights.length}機)`;
+                document.getElementById('provider-status').innerText = `BASE: ${data.apt_name}周辺 (対象: ${data.window_flights.length}機)`;
                 
-                if(data.weather) {
+                if (data.weather) {
                     document.getElementById('weather-panel').innerHTML = `
-                        <div class="weather-item">☁️ <span>${data.weather.condition || '快晴'}</span></div>
-                        <div class="weather-item">🌡️ <span>${data.weather.temp_c || data.weather.temp || '--'}℃</span></div>
-                        <div class="weather-item">💧 <span>${data.weather.humidity || '--'}%</span></div>
-                        <div class="weather-item">🌬️ <span>${data.weather.wind_dir_compass || data.weather.wind_dir || ''} ${data.weather.wind_spd_kmh ? (data.weather.wind_spd_kmh / 3.6).toFixed(1) : (data.weather.wind_speed || '--')}m/s</span></div>
+                        <div class="weather-item">☁️ <span>${escapeHtml(data.weather.condition ?? '快晴')}</span></div>
+                        <div class="weather-item">🌡️ <span>${escapeHtml(data.weather.temp ?? '--')}℃</span></div>
+                        <div class="weather-item">💧 <span>${escapeHtml(data.weather.humidity ?? '--')}%</span></div>
+                        <div class="weather-item">🌬️ <span>${escapeHtml(data.weather.wind_dir ?? '')} ${escapeHtml(data.weather.wind_speed ?? '--')}m/s</span></div>
                     `;
                 }
 
-                let container = document.getElementById('board-container');
-                let radar = document.getElementById('radar-screen');
-                let otherList = document.getElementById('other-flights-list');
+                const container = document.getElementById('board-container');
+                const radar = document.getElementById('radar-screen');
+                const otherList = document.getElementById('other-flights-list');
                 document.getElementById('other-count').innerText = data.other_flights.length;
                 
-                // 既存の航空機プロットを削除
                 radar.querySelectorAll('.radar-blip, .radar-label').forEach(b => b.remove());
 
                 const drawBlip = (f, isTarget, isPrimary) => {
-                    const distKm = f.distance_km || (f.distance ? f.distance * 1.852 : 0);
-                    const bearingDeg = f.bearing_deg || f.bearing || 0;
-                    const altVal = f.altitude_ft || f.alt || 0;
+                    const distKm = f.distance ?? 0;
+                    const bearingDeg = f.bearing ?? 0;
+                    const altVal = f.alt ?? 0;
 
-                    let r = Math.min(distKm / 27.7, 0.90) * 50;
-                    let rad = (bearingDeg - 90) * (Math.PI / 180);
-                    let x = 50 + r * Math.cos(rad), y = 50 + r * Math.sin(rad);
+                    const r = Math.min(distKm / 27.7, 0.90) * 50;
+                    const rad = (bearingDeg - 90) * (Math.PI / 180);
+                    const x = 50 + r * Math.cos(rad);
+                    const y = 50 + r * Math.sin(rad);
                     
-                    let b = document.createElement('div');
+                    const b = document.createElement('div');
                     b.className = `radar-blip ${isTarget ? 'tgt' : ''} ${isPrimary ? 'primary' : ''}`;
-                    b.style.left = `${x}%`; b.style.top = `${y}%`;
+                    b.style.left = `${x}%`;
+                    b.style.top = `${y}%`;
                     radar.appendChild(b);
                     
-                    if(isTarget) {
-                        let l = document.createElement('div');
-                        l.className = 'radar-label'; l.style.left = `${x}%`; l.style.top = `${y}%`;
-                        l.innerHTML = `${f.callsign}<br><span style="color:#fbbf24">${altVal}ft</span>`;
+                    if (isTarget) {
+                        const l = document.createElement('div');
+                        l.className = 'radar-label';
+                        l.style.left = `${x}%`;
+                        l.style.top = `${y}%`;
+                        l.innerHTML = `${escapeHtml(f.callsign)}<br><span style="color:#fbbf24">${escapeHtml(altVal)}ft</span>`;
                         radar.appendChild(l);
                     }
                 };
@@ -266,74 +321,67 @@
                 data.window_flights.forEach((f, i) => drawBlip(f, true, i === 0));
 
                 if (data.window_flights.length === 0) {
-                    container.innerHTML = `<div class="standby-board"><div style="color:#38bdf8;font-size:18px;font-weight:bold;">🪟 視界内はクリアです</div><div style="color:#9ca3af;font-size:12px;margin-top:6px;">現在、指定方角に${data.apt_name}発着便は見当たりません</div></div>`;
+                    container.innerHTML = `<div class="standby-board"><div style="color:#38bdf8;font-size:18px;font-weight:bold;">🪟 視界内はクリアです</div><div style="color:#9ca3af;font-size:12px;margin-top:6px;">現在、指定方角に${escapeHtml(data.apt_name)}発着便は見当たりません</div></div>`;
                 } else {
                     container.innerHTML = data.window_flights.map((f, i) => {
-                        const routeText = f.route || `${f.origin || '---'} - ${f.destination || '---'}`;
-                        const altText = f.altitude_ft || f.alt || '--';
-                        const spdText = f.speed_kts || f.gs || '--';
-                        const distText = f.distance_km ? f.distance_km.toFixed(1) : (f.distance || '--');
-                        const compassText = f.bearing_compass || f.compass || '--';
-                        const modelText = f.aircraft_type || f.model || '---';
-
+                        const vr = f.vr ?? 0;
                         return `
                         <div class="flap-card ${i === 0 ? 'primary' : ''}">
                             <div class="top-info">
-                                <div class="flight-phase-badge">${i === 0 ? '★ VISIBLE' : '◆ IN VIEW'} : ${f.phase || 'EN ROUTE'}${f.is_holding ? ` <span style="color:#f59e0b">[HOLD ${f.age_sec || ''}s]</span>` : ''}</div>
+                                <div class="flight-phase-badge">${i === 0 ? '★ VISIBLE' : '◆ IN VIEW'} : ${escapeHtml(f.phase ?? 'EN ROUTE')}${f.is_holding ? ` <span style="color:#f59e0b">[HOLD ${escapeHtml(f.age_sec ?? '')}s]</span>` : ''}</div>
                                 <div style="font-size: 13px; font-weight: bold; color: #9ca3af;">
-                                    <span class="airline-logo" style="background-color: ${f.color || '#3b82f6'};">${f.airline_code || (f.callsign ? f.callsign.slice(0,3) : 'FLT')}</span>
-                                    <span style="color: #f8fafc;">${f.callsign || 'N/A'}</span>
+                                    <span class="airline-logo" style="background-color: ${escapeHtml(f.color ?? '#3b82f6')};">${escapeHtml(f.airline_code ?? 'FLT')}</span>
+                                    <span style="color: #f8fafc;">${escapeHtml(f.callsign ?? 'N/A')}</span>
                                 </div>
                             </div>
                             <div style="font-size: 9px; color: #6b7280; margin-bottom:4px;">FLIGHT ROUTE</div>
-                            <div>${renderFlap(routeText, `slot_${i}`)}</div>
+                            <div>${renderFlap(f.route, `slot_${i}`)}</div>
                             <div class="details-grid">
-                                <div><div class="detail-label">AIRCRAFT</div><div class="detail-value" style="color:#38bdf8;">${modelText}</div></div>
-                                <div><div class="detail-label">ALTITUDE</div><div class="detail-value">${altText} ft</div></div>
-                                <div><div class="detail-label">SPEED/VR</div><div class="detail-value">${spdText}kt (${(f.vr || 0) > 0 ? '+' : ''}${f.vr || 0})</div></div>
-                                <div><div class="detail-label">DIRECTION</div><div class="detail-value" style="color:#fbbf24;">${compassText} / ${distText}km</div></div>
+                                <div><div class="detail-label">AIRCRAFT</div><div class="detail-value" style="color:#38bdf8;">${escapeHtml(f.model ?? '---')}</div></div>
+                                <div><div class="detail-label">ALTITUDE</div><div class="detail-value">${escapeHtml(f.alt ?? '--')} ft</div></div>
+                                <div><div class="detail-label">SPEED/VR</div><div class="detail-value">${escapeHtml(f.gs ?? '--')}kt (${vr > 0 ? '+' : ''}${escapeHtml(vr)})</div></div>
+                                <div><div class="detail-label">DIRECTION</div><div class="detail-value" style="color:#fbbf24;">${escapeHtml(f.compass ?? '--')} / ${escapeHtml(f.distance ?? '--')}km</div></div>
                             </div>
                         </div>
-                    `;}).join('');
+                        `;
+                    }).join('');
                 }
 
                 otherList.innerHTML = data.other_flights.map(f => {
-                    let vrSign = (f.vr || 0) > 0 ? "▲" : ((f.vr || 0) < 0 ? "▼" : "―");
-                    let holdBadge = f.is_holding ? ` <span style="color:#f59e0b; font-size:9px;">[HOLD]</span>` : '';
-                    const routeText = f.route || `${f.origin || '---'} - ${f.destination || '---'}`;
-                    const altText = f.altitude_ft || f.alt || '--';
-                    const spdText = f.speed_kts || f.gs || '--';
-                    const distText = f.distance_km ? f.distance_km.toFixed(1) : (f.distance || '--');
-                    const compassText = f.bearing_compass || f.compass || '--';
-
+                    const vr = f.vr ?? 0;
+                    const vrSign = vr > 0 ? "▲" : (vr < 0 ? "▼" : "―");
+                    const holdBadge = f.is_holding ? ` <span style="color:#f59e0b; font-size:9px;">[HOLD]</span>` : '';
                     return `
                     <div class="other-flight-item">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
                             <div>
-                                <span class="other-badge" style="background:${f.color || '#3b82f6'};">${f.airline_code || (f.callsign ? f.callsign.slice(0,3) : 'FLT')}</span> 
-                                <span style="color:#f8fafc;font-weight:bold;">${f.callsign || 'N/A'}</span>
-                                <span style="color:#9ca3af;font-size:10px;margin-left:4px;">${f.airline || ''}</span>
+                                <span class="other-badge" style="background:${escapeHtml(f.color ?? '#3b82f6')};">${escapeHtml(f.airline_code ?? 'FLT')}</span> 
+                                <span style="color:#f8fafc;font-weight:bold;">${escapeHtml(f.callsign ?? 'N/A')}</span>
+                                <span style="color:#9ca3af;font-size:10px;margin-left:4px;">${escapeHtml(f.airline ?? '')}</span>
                                 ${holdBadge}
                             </div>
-                            <div style="color:#e2e8f0;font-weight:bold;font-size:10px;">${distText}km / ${compassText}</div>
+                            <div style="color:#e2e8f0;font-weight:bold;font-size:10px;">${escapeHtml(f.distance ?? '--')}km / ${escapeHtml(f.compass ?? '--')}</div>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
-                            <div style="color:#38bdf8;font-weight:bold;font-family:monospace;font-size:12px;">✈ ${routeText}</div>
+                            <div style="color:#38bdf8;font-weight:bold;font-family:monospace;font-size:12px;">✈ ${escapeHtml(f.route)}</div>
                             <div style="color:#cbd5e1;font-size:10px;text-align:right;">
-                                ALT: <span style="color:#fbbf24;font-weight:bold;">${altText}ft</span> ${vrSign} <br>
-                                SPD: <span style="color:#fbbf24;font-weight:bold;">${spdText}kt</span>
+                                ALT: <span style="color:#fbbf24;font-weight:bold;">${escapeHtml(f.alt ?? '--')}ft</span> ${vrSign} <br>
+                                SPD: <span style="color:#fbbf24;font-weight:bold;">${escapeHtml(f.gs ?? '--')}kt</span>
                             </div>
                         </div>
                     </div>
                     `;
                 }).join('');
 
-            } catch (e) { console.error(e); }
+            } catch (e) {
+                console.error(e);
+            } finally {
+                isUpdating = false;
+                scheduleNextUpdate(3000);
+            }
         }
         
-        // 初回ロード
         initRadarMap(lat, lon);
-        setInterval(update, 3000);
         update();
     </script>
 </body>
