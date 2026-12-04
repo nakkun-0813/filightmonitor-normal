@@ -1,10 +1,10 @@
 /**
  * flight-engine.js
- * ブラウザ完結型 Universal Flight Board コアエンジン（完成版）
+ * ブラウザ完結型 Universal Flight Board コアエンジン（proxy.php対応版）
  */
 
-const SEARCH_RADIUS_NM = 15;       // 探索半径 (海里: 約27.7km)
-const FLIGHT_HOLD_SEC = 90.0;      // 通信途絶時の保持秒数
+const SEARCH_RADIUS_NM = 15;          // 探索半径 (海里: 約27.7km)
+const FLIGHT_HOLD_SEC = 90.0;         // 通信途絶時の保持秒数
 const MAX_ROUTE_LOOKUPS_PER_TICK = 4; // 1回の更新で新規ルート検索する最大件数
 
 // 全国主要空港マスタ (IATAコード: [緯度, 経度, 名称])
@@ -126,7 +126,7 @@ function getNearestAirport(lat, lon) {
   return { aptCode: nearestCode, aptName: nearestName, aptLat: nearestLat, aptLon: nearestLon };
 }
 
-async function fetchWithTimeout(url, timeoutMs = 3000) {
+async function fetchWithTimeout(url, timeoutMs = 4000) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -148,20 +148,20 @@ class UniversalFlightEngine {
     this.lastApiFetch = 0;
   }
 
-  // 404のみnullキャッシュし、通信エラー・タイムアウト時は次回リトライ
+  // proxy.php経由でルート検索（404のみnullキャッシュ、エラー時は次回リトライ）
   async lookupRoute(callsign) {
     if (this.routeCache.has(callsign)) {
       return this.routeCache.get(callsign);
     }
     try {
-      const r = await fetchWithTimeout(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign)}`, 2000);
+      const r = await fetchWithTimeout(`proxy.php?type=route&cs=${encodeURIComponent(callsign)}`, 2500);
       if (r.ok) {
         const data = await r.json();
         const fr = data?.response?.flightroute || {};
         const o = fr?.origin?.iata_code;
         const d = fr?.destination?.iata_code;
         if (o && d) {
-          const route = `${o} >${d}`;
+          const route = `${o} > ${d}`;
           this.routeCache.set(callsign, route);
           return route;
         }
@@ -210,12 +210,12 @@ class UniversalFlightEngine {
     if (currentTime - this.lastApiFetch >= 3.0) {
       let rawList = null;
       const urls = [
-        `https://api.airplanes.live/v2/point/${homeLat.toFixed(4)}/${homeLon.toFixed(4)}/${SEARCH_RADIUS_NM}`, `https://api.adsb.lol/v2/point/${homeLat.toFixed(4)}/${homeLon.toFixed(4)}/${SEARCH_RADIUS_NM}`
+        `proxy.php?type=flights&lat=${homeLat.toFixed(4)}&lon=${homeLon.toFixed(4)}&radius=${SEARCH_RADIUS_NM}`
       ];
 
       for (const url of urls) {
         try {
-          const r = await fetchWithTimeout(url, 3000);
+          const r = await fetchWithTimeout(url, 4500);
           if (r.ok) {
             const data = await r.json();
             rawList = data.ac || data.aircraft || null;
@@ -230,7 +230,7 @@ class UniversalFlightEngine {
       }
 
       if (rawList !== null) {
-        // 1. まず幾何計算とフィルタリングを同期的に完了させる
+        // 1. 幾何計算とフィルタリング
         const parsedList = [];
         for (const raw of rawList) {
           const lat = raw.lat;
@@ -255,13 +255,12 @@ class UniversalFlightEngine {
           });
         }
 
-        // 2. ルート未取得のコールサインを優先度順（最寄り空港周辺→距離が近い順）に最大4件だけ取得
+        // 2. ルート未取得のコールサインを優先度順に最大4件だけ取得
         const uncached = parsedList
           .filter(item => !this.routeCache.has(item.cs))
           .sort((a, b) => (b.isNearApt - a.isNearApt) || (a.distHome - b.distHome))
           .slice(0, MAX_ROUTE_LOOKUPS_PER_TICK);
 
-        // 同時接続数を2件ずつに絞ってリクエスト
         for (let i = 0; i < uncached.length; i += 2) {
           const batch = uncached.slice(i, i + 2);
           await Promise.all(batch.map(item => this.lookupRoute(item.cs)));
@@ -289,12 +288,22 @@ class UniversalFlightEngine {
 
           let phase = "通過・周辺便";
           if (isTargetApt) {
-            if (altBaro <= 3500 && vr > 150) phase = `${aptName} 離陸・上昇`; else if (altBaro <= 4500 && vr < -150) phase = `${aptName} 進入・降下`;
+            if (altBaro <= 3500 && vr > 150) phase = `${aptName} 離陸・上昇`;
+            else if (altBaro <= 4500 && vr < -150) phase = `${aptName} 進入・降下`;
             else if (vr > 250) phase = "離陸・上昇中";
             else if (vr < -250) phase = "進入・降下中";
-            const alInfo = AIRLINE_DATA[cs.slice(0, 3)] || AIRLINE_DATA[cs.slice(0, 2)] || {
+            else phase = `${aptName}空域 飛行中`;
+          }
+
+          const alInfo = AIRLINE_DATA[cs.slice(0, 3)] || AIRLINE_DATA[cs.slice(0, 2)] || {
             name: "民間機", code: cs.slice(0, 3), color: "#475569"
           };
+
+          let routeStr = apiRoute;
+          if (!routeStr) {
+            const hCompass = track != null ? degToCompassCode(track) : "---";
+            routeStr = isTargetApt ? `${aptCode} > ${hCompass}` : `PASS > ${hCompass}`;
+          }
 
           this.trackedFlights.set(cs, {
             callsign: cs,
@@ -355,4 +364,4 @@ class UniversalFlightEngine {
       apt_name: aptName
     };
   }
-}}
+}
