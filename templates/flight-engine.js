@@ -269,7 +269,7 @@ class UniversalFlightEngine {
         // 3. 追跡テーブルへ反映
         for (const item of parsedList) {
           const { raw, cs, gs, altBaro, distHome, bearingHome, isNearApt } = item;
-          const vr = Math.floor(raw.vert_rate || 0);
+          const vr = Math.floor(raw.baro_rate ?? raw.geom_rate ?? raw.vert_rate ?? 0);
           const track = raw.track;
           const compassHome = degToCompassCode(bearingHome);
           const apiRoute = this.routeCache.get(cs) ?? null;
