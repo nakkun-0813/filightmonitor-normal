@@ -44,10 +44,11 @@ if ($type === 'flights') {
     $latStr = number_format($lat, 4, '.', '');
     $lonStr = number_format($lon, 4, '.', '');
 
+    // opendata.adsb.fi を最優先に配置
     $urls = [
-        "https://api.airplanes.live/v2/point/{$latStr}/{$lonStr}/{$radius}",
-        "https://api.adsb.lol/v2/point/{$latStr}/{$lonStr}/{$radius}",
         "https://opendata.adsb.fi/api/v2/lat/{$latStr}/lon/{$lonStr}/dist/{$radius}",
+        "https://api.adsb.lol/v2/point/{$latStr}/{$lonStr}/{$radius}",
+        "https://api.airplanes.live/v2/point/{$latStr}/{$lonStr}/{$radius}",
     ];
 
     $debugLog = [];
