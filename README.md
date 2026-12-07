@@ -73,5 +73,14 @@ ADS-B ライブフライトデータ: airplanes.live / adsb.lol
 ルート情報: adsbdb.com
 気象データ: Open-Meteo
 
+## データソース・利用サービスについて
+本ツールは以下の公開データ・サービスおよびOSSライブラリを活用しています。
+
+- **航空機位置情報（ADS-B）**: airplanes.live 等の公開ADS-Bデータフィード
+  ※受信状況や通信環境により位置・航路・高度に遅延や欠損が生じる場合があります。運航や安全判断には利用しないでください。
+- **気象情報**: Open-Meteo（Weather data by Open-Meteo.com / CC BY 4.0）
+- **背景地図タイル**: Esri ArcGIS World Dark Gray Base（Sources: Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community）
+- **地図ライブラリ**: Leaflet.js
+
 📄 ライセンス
 MIT License
