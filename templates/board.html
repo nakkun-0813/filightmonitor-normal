@@ -67,6 +67,7 @@
             height: 14px;
             color: #94a3b8;
             transform: translate(-50%, -50%);
+            transition: transform 0.6s ease;
             z-index: 15;
             display: flex;
             align-items: center;
@@ -199,6 +200,10 @@
         let isUpdating = false;
         const flightEngine = new UniversalFlightEngine();
 
+        // 機体ごとの直前座標と機首角度を保持するマップ
+        const prevBlipPos = new Map();
+        const lastHeadings = new Map();
+
         // 旅客機シルエットSVG（0度＝北向き基準）
         const PLANE_SVG = `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>`;
 
@@ -251,6 +256,8 @@
             flightEngine.trackedFlights.clear();
             flightEngine.lastApiFetch = 0;
             flightEngine.lastWeatherFetch = 0;
+            prevBlipPos.clear();
+            lastHeadings.clear();
 
             initRadarMap(lat, lon);
             scheduleNextUpdate(0);
@@ -316,16 +323,39 @@
                 
                 radar.querySelectorAll('.radar-blip, .radar-label').forEach(b => b.remove());
 
+                const activeKeys = new Set();
+
                 const drawBlip = (f, isTarget, isPrimary) => {
                     const distKm = f.distance ?? 0;
                     const bearingDeg = f.bearing ?? 0;
                     const altVal = f.alt ?? 0;
-                    const heading = f.track ?? f.heading ?? f.dir ?? 0;
+                    const key = f.hex || f.icao || f.callsign || `${bearingDeg}_${distKm}`;
+                    activeKeys.add(key);
 
                     const r = Math.min(distKm / 27.7, 0.90) * 50;
                     const rad = (bearingDeg - 90) * (Math.PI / 180);
                     const x = 50 + r * Math.cos(rad);
                     const y = 50 + r * Math.sin(rad);
+
+                    // 1. データ自体に方位角があれば優先利用
+                    let heading = f.track ?? f.heading ?? f.true_heading ?? f.dir ?? null;
+
+                    // 2. ない場合は前回座標からの移動ベクトルで方位角を自動計算
+                    if (heading === null || heading === undefined) {
+                        const prev = prevBlipPos.get(key);
+                        if (prev) {
+                            const dx = x - prev.x;
+                            const dy = y - prev.y;
+                            if (Math.hypot(dx, dy) > 0.05) {
+                                const calcDeg = (Math.atan2(dy, dx) * (180 / Math.PI)) + 90;
+                                lastHeadings.set(key, calcDeg);
+                            }
+                        }
+                        heading = lastHeadings.get(key) ?? 0;
+                    } else {
+                        lastHeadings.set(key, heading);
+                    }
+                    prevBlipPos.set(key, { x, y });
                     
                     const b = document.createElement('div');
                     b.className = `radar-blip ${isTarget ? 'tgt' : ''} ${isPrimary ? 'primary' : ''}`;
@@ -347,6 +377,14 @@
 
                 data.other_flights.forEach(f => drawBlip(f, false, false));
                 data.window_flights.forEach((f, i) => drawBlip(f, true, i === 0));
+
+                // レーダー圏外に出た機体の履歴を掃除
+                for (const key of prevBlipPos.keys()) {
+                    if (!activeKeys.has(key)) {
+                        prevBlipPos.delete(key);
+                        lastHeadings.delete(key);
+                    }
+                }
 
                 if (data.window_flights.length === 0) {
                     container.innerHTML = `<div class="standby-board"><div style="color:#38bdf8;font-size:18px;font-weight:bold;">🪟 視界内はクリアです</div><div style="color:#9ca3af;font-size:12px;margin-top:6px;">現在、指定方角に${escapeHtml(data.apt_name)}発着便は見当たりません</div></div>`;
