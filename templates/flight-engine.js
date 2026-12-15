@@ -270,7 +270,8 @@ class UniversalFlightEngine {
         for (const item of parsedList) {
           const { raw, cs, gs, altBaro, distHome, bearingHome, isNearApt } = item;
           const vr = Math.floor(raw.baro_rate ?? raw.geom_rate ?? raw.vert_rate ?? 0);
-          const track = raw.track;
+          const track = raw.track ?? raw.true_heading ?? null;
+          const hexId = String(raw.hex || cs).trim();
           const compassHome = degToCompassCode(bearingHome);
           const apiRoute = this.routeCache.get(cs) ?? null;
 
@@ -306,6 +307,7 @@ class UniversalFlightEngine {
           }
 
           this.trackedFlights.set(cs, {
+            hex: hexId,
             callsign: cs,
             airline: alInfo.name,
             airline_code: alInfo.code,
@@ -316,6 +318,7 @@ class UniversalFlightEngine {
             alt: altBaro,
             vr: vr,
             gs: gs,
+            track: track,
             distance: Math.round(distHome * 10) / 10,
             compass: COMPASS_MAP[compassHome] || compassHome,
             compass_code: compassHome,
