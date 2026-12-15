@@ -128,7 +128,9 @@ class UniversalFlightEngine:
                             continue
 
                         vr = int(raw.get("vert_rate") or 0)
-                        track = raw.get("track")
+                        track = raw.get("track") if raw.get("track") is not None else raw.get("true_heading")
+                        hex_id = str(raw.get("hex") or cs).strip()
+
                         dist_home, bearing_home, _ = calc_geo_metrics(home_lat, home_lon, lat, lon, alt_baro)
                         compass_home = deg_to_compass_code(bearing_home)
                         dist_apt, _, _ = calc_geo_metrics(lat, lon, apt_lat, apt_lon, alt_baro)
@@ -155,13 +157,15 @@ class UniversalFlightEngine:
                         al_info = AIRLINE_DATA.get(cs[:3], AIRLINE_DATA.get(cs[:2], {"name": "民間機", "code": cs[:3], "color": "#475569"}))
                         route_str = api_route
                         if not route_str:
-                            h_compass = deg_to_compass_code(track) if track else "---"
+                            h_compass = deg_to_compass_code(track) if track is not None else "---"
                             route_str = f"{apt_code} > {h_compass}" if is_target_apt else f"PASS > {h_compass}"
 
                         self.tracked_flights[cs] = {
+                            "hex": hex_id,
                             "callsign": cs, "airline": al_info["name"], "airline_code": al_info["code"], "color": al_info["color"],
                             "route": route_str, "phase": phase, "model": AIRCRAFT_MAP.get(raw.get("t", ""), raw.get("t", "Aircraft")),
-                            "alt": alt_baro, "vr": vr, "gs": gs, "distance": round(dist_home, 1),
+                            "alt": alt_baro, "vr": vr, "gs": gs, "track": track,
+                            "distance": round(dist_home, 1),
                             "compass": COMPASS_MAP.get(compass_home, compass_home),
                             "compass_code": compass_home,
                             "bearing": bearing_home, "is_target": is_target_apt,
