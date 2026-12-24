@@ -65,11 +65,12 @@
         /* 飛行機アイコン（SVG）用スタイル */
         .radar-blip {
             position: absolute;
+            left: 0;
+            top: 0;
             width: 14px;
             height: 14px;
             color: #94a3b8;
-            transform: translate(-50%, -50%);
-            transition: left 0.8s linear, top 0.8s linear, transform 0.6s ease;
+            will-change: transform;
             z-index: 15;
             display: flex;
             align-items: center;
@@ -90,15 +91,16 @@
         }
         .radar-label {
             position: absolute;
+            left: 0;
+            top: 0;
             font-size: 10px;
             color: #7dd3fc;
             background: rgba(2, 6, 23, 0.85);
             padding: 2px 4px;
             border: 1px solid rgba(56, 189, 248, 0.3);
             z-index: 16;
-            transform: translate(11px, -11px);
             border-radius: 2px;
-            transition: left 0.8s linear, top 0.8s linear;
+            will-change: transform;
             pointer-events: none;
         }
 
@@ -218,10 +220,10 @@
         let isUpdating = false;
         const flightEngine = new UniversalFlightEngine();
 
-        // 機体ごとのDOM要素・直前座標・連続回転角度を保持するマップ
+        // 機体ごとのDOM要素・推測航法用アニメーション状態を保持するマップ
         const blipNodes = new Map();
-        const prevBlipPos = new Map();
-        const lastHeadings = new Map();
+        let radarAnimId = null;
+        let lastAnimTime = 0;
 
         // 旅客機シルエットSVG（0度＝北向き基準）
         const PLANE_SVG = `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>`;
@@ -273,6 +275,7 @@
                         const curLon = parseFloat(lon);
                         if (isValidCoord(curLat, curLon)) {
                             fitRadarMapBounds(curLat, curLon);
+                            renderAllBlipsNow();
                         }
                     }).observe(radarEl);
                 }
@@ -281,58 +284,142 @@
             }
         }
 
+        function stopRadarAnimation() {
+            if (radarAnimId !== null) {
+                cancelAnimationFrame(radarAnimId);
+                radarAnimId = null;
+            }
+        }
+
         function clearRadarBlips() {
+            stopRadarAnimation();
             for (const { blipEl, labelEl } of blipNodes.values()) {
                 blipEl.remove();
                 if (labelEl) labelEl.remove();
             }
             blipNodes.clear();
-            prevBlipPos.clear();
-            lastHeadings.clear();
         }
 
-        function computeSmoothHeading(key, targetDeg) {
-            const prev = lastHeadings.get(key);
-            if (prev === undefined) {
-                lastHeadings.set(key, targetDeg);
-                return targetDeg;
-            }
-            const delta = (((targetDeg - prev) % 360) + 540) % 360 - 180;
-            const next = prev + delta;
-            lastHeadings.set(key, next);
-            return next;
+        function shortestAngleTarget(currentDeg, rawTargetDeg) {
+            const delta = (((rawTargetDeg - currentDeg) % 360) + 540) % 360 - 180;
+            return currentDeg + delta;
         }
 
-        function projectToRadarPercent(f) {
-            const radarEl = document.getElementById('radar-screen');
-            const w = radarEl.clientWidth;
-            const h = radarEl.clientHeight;
-            let x, y;
+        function projectLatLonToPixels(dispLat, dispLon, fallbackDist, fallbackBearing, w, h) {
+            let xPx, yPx;
 
-            if (map && f.lat != null && f.lon != null && w > 0 && h > 0) {
-                const pt = map.latLngToContainerPoint([f.lat, f.lon]);
-                x = (pt.x / w) * 100;
-                y = (pt.y / h) * 100;
+            if (map && dispLat != null && dispLon != null && w > 0 && h > 0) {
+                const pt = map.latLngToContainerPoint([dispLat, dispLon]);
+                xPx = pt.x;
+                yPx = pt.y;
             } else {
-                const distKm = f.distance_raw ?? f.distance ?? 0;
-                const bearingDeg = f.bearing ?? 0;
-                const r = (distKm / RADAR_RADIUS_KM) * 50;
-                const rad = (bearingDeg - 90) * (Math.PI / 180);
-                x = 50 + r * Math.cos(rad);
-                y = 50 + r * Math.sin(rad);
+                const r = (fallbackDist / RADAR_RADIUS_KM) * (Math.min(w, h) * 0.5);
+                const rad = (fallbackBearing - 90) * (Math.PI / 180);
+                xPx = w * 0.5 + r * Math.cos(rad);
+                yPx = h * 0.5 + r * Math.sin(rad);
             }
 
             // レーダー円の内側（半径46%以内）へクランプして見切れを防止
-            const dx = x - 50;
-            const dy = y - 50;
-            const distPct = Math.hypot(dx, dy);
-            if (distPct > 46) {
-                const scale = 46 / distPct;
-                x = 50 + dx * scale;
-                y = 50 + dy * scale;
+            const cx = w * 0.5;
+            const cy = h * 0.5;
+            const maxR = Math.min(w, h) * 0.46;
+            const dx = xPx - cx;
+            const dy = yPx - cy;
+            const distPx = Math.hypot(dx, dy);
+            if (distPx > maxR && maxR > 0) {
+                const scale = maxR / distPx;
+                xPx = cx + dx * scale;
+                yPx = cy + dy * scale;
             }
-            return { x, y };
+            return { xPx, yPx };
         }
+
+        function renderBlipNode(node, w, h) {
+            if (w <= 0 || h <= 0) return;
+            const { xPx, yPx } = projectLatLonToPixels(
+                node.displayLat,
+                node.displayLon,
+                node.fallbackDist,
+                node.fallbackBearing,
+                w,
+                h
+            );
+            node.blipEl.style.transform = `translate3d(${xPx.toFixed(2)}px, ${yPx.toFixed(2)}px, 0) translate(-50%, -50%) rotate(${node.displayHeading.toFixed(2)}deg)`;
+            if (node.labelEl) {
+                node.labelEl.style.transform = `translate3d(${xPx.toFixed(2)}px, ${yPx.toFixed(2)}px, 0) translate(11px, -11px)`;
+            }
+        }
+
+        function renderAllBlipsNow() {
+            const radarEl = document.getElementById('radar-screen');
+            const w = radarEl.clientWidth;
+            const h = radarEl.clientHeight;
+            for (const node of blipNodes.values()) {
+                renderBlipNode(node, w, h);
+            }
+        }
+
+        function animateRadar(nowMs) {
+            if (document.hidden || blipNodes.size === 0) {
+                radarAnimId = null;
+                return;
+            }
+
+            const dt = lastAnimTime ? Math.min(Math.max((nowMs - lastAnimTime) / 1000, 0), 0.1) : 0;
+            lastAnimTime = nowMs;
+
+            const radarEl = document.getElementById('radar-screen');
+            const w = radarEl.clientWidth;
+            const h = radarEl.clientHeight;
+
+            if (dt > 0 && w > 0 && h > 0) {
+                const posAlpha = 1 - Math.exp(-dt * 2.2);
+                const hdgAlpha = 1 - Math.exp(-dt * 4.0);
+
+                for (const node of blipNodes.values()) {
+                    const ageSec = (nowMs - node.freshAtMs) / 1000;
+                    // 0〜12秒は実対地速度で定速前進、信号途絶時は12〜20秒で緩やかに減速停止
+                    let speedFactor = 1.0;
+                    if (ageSec > 12) {
+                        speedFactor = Math.max(0, (20 - ageSec) / 8);
+                    }
+
+                    if (node.targetLat != null && node.targetLon != null && node.gs > 0 && speedFactor > 0) {
+                        const speedKmPerSec = (node.gs * 1.852) / 3600;
+                        const stepKm = speedKmPerSec * dt * speedFactor;
+                        const rad = (node.targetHeading * Math.PI) / 180;
+                        const cosLat = Math.max(Math.cos((node.targetLat * Math.PI) / 180), 0.01);
+                        node.targetLat += (stepKm * Math.cos(rad)) / 111.32;
+                        node.targetLon += (stepKm * Math.sin(rad)) / (111.32 * cosLat);
+                    }
+
+                    if (node.displayLat != null && node.targetLat != null) {
+                        node.displayLat += (node.targetLat - node.displayLat) * posAlpha;
+                        node.displayLon += (node.targetLon - node.displayLon) * posAlpha;
+                    }
+                    node.displayHeading += (node.targetHeading - node.displayHeading) * hdgAlpha;
+
+                    renderBlipNode(node, w, h);
+                }
+            }
+
+            radarAnimId = requestAnimationFrame(animateRadar);
+        }
+
+        function ensureRadarAnimation() {
+            if (radarAnimId === null && !document.hidden && blipNodes.size > 0) {
+                lastAnimTime = performance.now();
+                radarAnimId = requestAnimationFrame(animateRadar);
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                stopRadarAnimation();
+            } else {
+                ensureRadarAnimation();
+            }
+        });
 
         function updateLocation() {
             const nextLat = document.getElementById('board-lat').value.replace(/,/g, '').trim();
@@ -436,65 +523,105 @@
                 document.getElementById('other-count').innerText = data.other_flights.length;
 
                 const activeKeys = new Set();
+                const nowMs = performance.now();
+                const radarW = radar.clientWidth;
+                const radarH = radar.clientHeight;
 
                 const upsertBlip = (f, isTarget, isPrimary) => {
                     const altVal = f.alt ?? 0;
                     const key = f.hex || f.icao || f.callsign || `${f.bearing ?? 0}_${f.distance ?? 0}`;
                     activeKeys.add(key);
 
-                    const { x, y } = projectToRadarPercent(f);
-
-                    // 1. データ自体に方位角があれば優先利用
-                    let rawHeading = f.track ?? f.heading ?? f.true_heading ?? f.dir ?? null;
-
-                    // 2. ない場合は前回座標からの移動ベクトルで方位角を自動計算
-                    let heading;
-                    if (rawHeading === null || rawHeading === undefined) {
-                        const prev = prevBlipPos.get(key);
-                        if (prev) {
-                            const dx = x - prev.x;
-                            const dy = y - prev.y;
-                            if (Math.hypot(dx, dy) > 0.05) {
-                                const calcDeg = (Math.atan2(dy, dx) * (180 / Math.PI)) + 90;
-                                heading = computeSmoothHeading(key, calcDeg);
-                            } else {
-                                heading = lastHeadings.get(key) ?? 0;
-                            }
-                        } else {
-                            heading = lastHeadings.get(key) ?? 0;
-                        }
-                    } else {
-                        heading = computeSmoothHeading(key, Number(rawHeading));
-                    }
-                    prevBlipPos.set(key, { x, y });
+                    const rawHeading = f.track ?? f.heading ?? f.true_heading ?? f.dir ?? null;
+                    const gsVal = Number.isFinite(Number(f.gs)) ? Math.max(0, Number(f.gs)) : 0;
+                    const hasLatLon = f.lat != null && f.lon != null;
+                    const fallbackDist = f.distance_raw ?? f.distance ?? 0;
+                    const fallbackBearing = f.bearing ?? 0;
 
                     let node = blipNodes.get(key);
+                    let isNewNode = false;
                     if (!node) {
+                        isNewNode = true;
                         const blipEl = document.createElement('div');
                         blipEl.innerHTML = PLANE_SVG;
                         radar.appendChild(blipEl);
-                        node = { blipEl, labelEl: null };
+                        const initHeading = rawHeading !== null ? Number(rawHeading) : 0;
+                        node = {
+                            blipEl,
+                            labelEl: null,
+                            reportedLat: hasLatLon ? f.lat : null,
+                            reportedLon: hasLatLon ? f.lon : null,
+                            targetLat: hasLatLon ? f.lat : null,
+                            targetLon: hasLatLon ? f.lon : null,
+                            displayLat: hasLatLon ? f.lat : null,
+                            displayLon: hasLatLon ? f.lon : null,
+                            gs: gsVal,
+                            targetHeading: initHeading,
+                            displayHeading: initHeading,
+                            freshAtMs: nowMs,
+                            fallbackDist,
+                            fallbackBearing
+                        };
                         blipNodes.set(key, node);
+                    } else {
+                        const posChanged = hasLatLon && (
+                            node.reportedLat == null ||
+                            Math.abs(f.lat - node.reportedLat) > 1e-6 ||
+                            Math.abs(f.lon - node.reportedLon) > 1e-6
+                        );
+
+                        if (rawHeading !== null) {
+                            node.targetHeading = shortestAngleTarget(node.targetHeading, Number(rawHeading));
+                        } else if (posChanged && node.reportedLat != null && node.reportedLon != null) {
+                            const { distanceKm, bearingDeg } = calcGeoMetrics(node.reportedLat, node.reportedLon, f.lat, f.lon);
+                            if (distanceKm > 0.02) {
+                                node.targetHeading = shortestAngleTarget(node.targetHeading, bearingDeg);
+                            }
+                        }
+
+                        node.gs = gsVal;
+                        node.fallbackDist = fallbackDist;
+                        node.fallbackBearing = fallbackBearing;
+
+                        if (posChanged) {
+                            // 長時間バックグラウンド復帰等で大きく乖離した場合は即座にスナップ
+                            if (node.displayLat != null && node.displayLon != null) {
+                                const { distanceKm: errKm } = calcGeoMetrics(node.displayLat, node.displayLon, f.lat, f.lon);
+                                if (errKm > 3.0) {
+                                    node.displayLat = f.lat;
+                                    node.displayLon = f.lon;
+                                }
+                            } else {
+                                node.displayLat = f.lat;
+                                node.displayLon = f.lon;
+                            }
+                            node.reportedLat = f.lat;
+                            node.reportedLon = f.lon;
+                            node.targetLat = f.lat;
+                            node.targetLon = f.lon;
+                            node.freshAtMs = nowMs;
+                        }
                     }
 
                     node.blipEl.className = `radar-blip${isTarget ? ' tgt' : ''}${isPrimary ? ' primary' : ''}`;
-                    node.blipEl.style.left = `${x}%`;
-                    node.blipEl.style.top = `${y}%`;
-                    node.blipEl.style.transform = `translate(-50%, -50%) rotate(${heading}deg)`;
 
+                    let labelCreated = false;
                     if (isTarget) {
                         if (!node.labelEl) {
                             const labelEl = document.createElement('div');
                             labelEl.className = 'radar-label';
                             radar.appendChild(labelEl);
                             node.labelEl = labelEl;
+                            labelCreated = true;
                         }
-                        node.labelEl.style.left = `${x}%`;
-                        node.labelEl.style.top = `${y}%`;
                         node.labelEl.innerHTML = `${escapeHtml(f.callsign)}<br><span style="color:#fbbf24">${escapeHtml(altVal)}ft</span>`;
                     } else if (node.labelEl) {
                         node.labelEl.remove();
                         node.labelEl = null;
+                    }
+
+                    if (isNewNode || labelCreated) {
+                        renderBlipNode(node, radarW, radarH);
                     }
                 };
 
@@ -507,9 +634,13 @@
                         node.blipEl.remove();
                         if (node.labelEl) node.labelEl.remove();
                         blipNodes.delete(key);
-                        prevBlipPos.delete(key);
-                        lastHeadings.delete(key);
                     }
+                }
+
+                if (blipNodes.size > 0) {
+                    ensureRadarAnimation();
+                } else {
+                    stopRadarAnimation();
                 }
 
                 // 表示中のコールサイン以外のルート履歴を掃除
