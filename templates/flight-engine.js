@@ -1,11 +1,15 @@
 /**
  * flight-engine.js
- * ブラウザ完結型 Universal Flight Board コアエンジン（proxy.php対応版）
+ * ブラウザ完結型 Universal Flight Board コアエンジン（proxy.php / FastAPI 両対応）
  */
 
-const SEARCH_RADIUS_NM = 15;          // 探索半径 (海里: 約27.7km)
-const FLIGHT_HOLD_SEC = 90.0;         // 通信途絶時の保持秒数
-const MAX_ROUTE_LOOKUPS_PER_TICK = 4; // 1回の更新で新規ルート検索する最大件数
+const SEARCH_RADIUS_NM = 15;             // 探索半径 (海里: 約27.78km)
+const FLIGHT_HOLD_SEC = 90.0;            // 通信途絶時の保持秒数
+const MAX_ROUTE_LOOKUPS_PER_TICK = 4;    // 1回の更新で新規ルート検索する最大件数
+const ROUTE_CACHE_TTL_MS = 3600 * 1000;  // ルート取得成功キャッシュ (1時間)
+const ROUTE_NOT_FOUND_TTL_MS = 600 * 1000; // ルート未登録キャッシュ (10分)
+const MAX_ROUTE_CACHE_SIZE = 500;        // ルートキャッシュ最大件数
+const MAX_NEAREST_AIRPORT_KM = 200.0;    // 最寄り空港として紐づける最大距離
 
 // 全国主要空港マスタ (IATAコード: [緯度, 経度, 名称])
 const MAJOR_AIRPORTS = {
@@ -70,13 +74,49 @@ const AIRLINE_DATA = {
 };
 
 const AIRCRAFT_MAP = {
-  "B788": "B787-8", "B789": "B787-9", "B772": "B777-200", "B773": "B777-300",
-  "B738": "B737-800", "A359": "A350-900", "A320": "A320", "A20N": "A320neo",
-  "A321": "A321", "E190": "E190", "E170": "E170", "DH8D": "DHC-8-400", "AT76": "ATR72", "AT46": "ATR42"
+  "B788": "B787-8", "B789": "B787-9", "B78X": "B787-10",
+  "B772": "B777-200", "B773": "B777-300", "B77W": "B777-300ER",
+  "B763": "B767-300", "B737": "B737-700", "B738": "B737-800", "B38M": "B737 MAX 8",
+  "A359": "A350-900", "A35K": "A350-1000",
+  "A320": "A320", "A20N": "A320neo", "A321": "A321", "A21N": "A321neo",
+  "E190": "E190", "E175": "E175", "E170": "E170",
+  "CRJ7": "CRJ700", "DH8D": "DHC-8-400",
+  "AT76": "ATR72", "AT72": "ATR72", "AT46": "ATR42"
 };
 
 const COMPASS_MAP = { "N": "北", "NE": "北東", "E": "東", "SE": "南東", "S": "南", "SW": "南西", "W": "西", "NW": "北西" };
-const WMO_CODES = { 0: "快晴", 1: "晴れ", 2: "一部曇り", 3: "曇り", 45: "霧", 51: "霧雨", 61: "雨", 63: "雨", 65: "大雨", 71: "雪", 95: "雷雨" };
+
+const WMO_CODES = {
+  0: "快晴",
+  1: "晴れ",
+  2: "一部曇り",
+  3: "曇り",
+  45: "霧",
+  48: "霧氷",
+  51: "弱い霧雨",
+  53: "霧雨",
+  55: "強い霧雨",
+  56: "弱い凍霧雨",
+  57: "凍霧雨",
+  61: "小雨",
+  63: "雨",
+  65: "大雨",
+  66: "弱い凍雨",
+  67: "凍雨",
+  71: "小雪",
+  73: "雪",
+  75: "大雪",
+  77: "霧雪",
+  80: "弱いにわか雨",
+  81: "にわか雨",
+  82: "激しいにわか雨",
+  85: "弱いにわか雪",
+  86: "にわか雪",
+  95: "雷雨",
+  96: "雹を伴う雷雨",
+  99: "激しい雹を伴う雷雨"
+};
+
 const GROUND_VEHICLE_PREFIXES = ["DENKI", "CAR", "TUG", "TOW", "BUS", "FIRE", "FOLLOW", "OPS", "MNT", "FUEL", "GND", "TEST", "0000"];
 
 function toRad(deg) { return (deg * Math.PI) / 180; }
@@ -90,7 +130,8 @@ function calcGeoMetrics(lat1, lon1, lat2, lon2, altFt = 0) {
   const dlambda = toRad(lon2 - lon1);
 
   const a = Math.sin(dphi / 2) ** 2 + Math.cos(phi1) * Math.cos(phi2) * Math.sin(dlambda / 2) ** 2;
-  const distanceKm = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const clampedA = Math.min(1, Math.max(0, a));
+  const distanceKm = 2 * R * Math.atan2(Math.sqrt(clampedA), Math.sqrt(1 - clampedA));
 
   const y = Math.sin(dlambda) * Math.cos(phi2);
   const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dlambda);
@@ -107,7 +148,7 @@ function degToCompassCode(deg) {
 function degToCompass16(deg) {
   const val = Math.floor(deg / 22.5 + 0.5);
   const arr = ["北", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西"];
-  return arr[val % 16];
+  return arr[((val % 16) + 16) % 16];
 }
 
 function getNearestAirport(lat, lon) {
@@ -123,7 +164,31 @@ function getNearestAirport(lat, lon) {
       nearestLon = aLon;
     }
   }
-  return { aptCode: nearestCode, aptName: nearestName, aptLat: nearestLat, aptLon: nearestLon };
+  if (minDist > MAX_NEAREST_AIRPORT_KM) {
+    return {
+      aptCode: "LOCAL",
+      aptName: "観測地点",
+      aptLat: lat,
+      aptLon: lon,
+      aptDistKm: 0,
+      isLocalFallback: true
+    };
+  }
+  return {
+    aptCode: nearestCode,
+    aptName: nearestName,
+    aptLat: nearestLat,
+    aptLon: nearestLon,
+    aptDistKm: minDist,
+    isLocalFallback: false
+  };
+}
+
+function describeWeatherCode(code) {
+  if (code == null || !Object.prototype.hasOwnProperty.call(WMO_CODES, code)) {
+    return "不明";
+  }
+  return WMO_CODES[code];
 }
 
 async function fetchWithTimeout(url, timeoutMs = 4000) {
@@ -140,21 +205,46 @@ async function fetchWithTimeout(url, timeoutMs = 4000) {
 }
 
 class UniversalFlightEngine {
-  constructor() {
+  constructor(fetchImpl = fetchWithTimeout) {
+    this.fetchImpl = fetchImpl;
     this.routeCache = new Map();
     this.trackedFlights = new Map();
     this.cachedWeather = { temp: "--", humidity: "--", condition: "--", wind_speed: "--", wind_dir: "--" };
     this.lastWeatherFetch = 0;
     this.lastApiFetch = 0;
+    this.lastFetchOk = true;
+    this.lastError = null;
   }
 
-  // proxy.php経由でルート検索（404のみnullキャッシュ、エラー時は次回リトライ）
-  async lookupRoute(callsign) {
+  _getCachedRoute(callsign, nowMs = Date.now()) {
+    const entry = this.routeCache.get(callsign);
+    if (!entry) return { hit: false, value: null };
+    if (nowMs >= entry.expiresAt) {
+      this.routeCache.delete(callsign);
+      return { hit: false, value: null };
+    }
+    return { hit: true, value: entry.value };
+  }
+
+  _setCachedRoute(callsign, value, ttlMs, nowMs = Date.now()) {
     if (this.routeCache.has(callsign)) {
-      return this.routeCache.get(callsign);
+      this.routeCache.delete(callsign);
+    }
+    this.routeCache.set(callsign, { value, expiresAt: nowMs + ttlMs });
+    while (this.routeCache.size > MAX_ROUTE_CACHE_SIZE) {
+      const oldestKey = this.routeCache.keys().next().value;
+      this.routeCache.delete(oldestKey);
+    }
+  }
+
+  // proxy.php経由でルート検索（404のみ短期nullキャッシュ、5xx・タイムアウト時は次回リトライ）
+  async lookupRoute(callsign) {
+    const cached = this._getCachedRoute(callsign);
+    if (cached.hit) {
+      return cached.value;
     }
     try {
-      const r = await fetchWithTimeout(`proxy.php?type=route&cs=${encodeURIComponent(callsign)}`, 2500);
+      const r = await this.fetchImpl(`proxy.php?type=route&cs=${encodeURIComponent(callsign)}`, 2500);
       if (r.ok) {
         const data = await r.json();
         const fr = data?.response?.flightroute || {};
@@ -162,14 +252,14 @@ class UniversalFlightEngine {
         const d = fr?.destination?.iata_code;
         if (o && d) {
           const route = `${o} > ${d}`;
-          this.routeCache.set(callsign, route);
+          this._setCachedRoute(callsign, route, ROUTE_CACHE_TTL_MS);
           return route;
         }
-        this.routeCache.set(callsign, null);
+        this._setCachedRoute(callsign, null, ROUTE_NOT_FOUND_TTL_MS);
         return null;
       }
       if (r.status === 404) {
-        this.routeCache.set(callsign, null);
+        this._setCachedRoute(callsign, null, ROUTE_NOT_FOUND_TTL_MS);
       }
     } catch (_) {
       // タイムアウト・ネットワークエラー時はキャッシュせず次回再試行
@@ -183,17 +273,17 @@ class UniversalFlightEngine {
       return this.cachedWeather;
     }
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=Asia%2FTokyo`;
-      const r = await fetchWithTimeout(url, 2500);
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=auto`;
+      const r = await this.fetchImpl(url, 2500);
       if (r.ok) {
         const data = await r.json();
         const c = data?.current || {};
         this.cachedWeather = {
-          temp: String(c.temperature_2m ?? "--"),
-          humidity: String(c.relative_humidity_2m ?? "--"),
-          condition: WMO_CODES[c.weather_code ?? 0] || "晴れ",
-          wind_speed: String(Math.round((c.wind_speed_10m ?? 0) * 10) / 10),
-          wind_dir: degToCompass16(c.wind_direction_10m ?? 0)
+          temp: c.temperature_2m != null ? String(c.temperature_2m) : "--",
+          humidity: c.relative_humidity_2m != null ? String(c.relative_humidity_2m) : "--",
+          condition: describeWeatherCode(c.weather_code),
+          wind_speed: c.wind_speed_10m != null ? String(Math.round(c.wind_speed_10m * 10) / 10) : "--",
+          wind_dir: c.wind_direction_10m != null ? degToCompass16(c.wind_direction_10m) : "--"
         };
         this.lastWeatherFetch = now;
       }
@@ -205,28 +295,35 @@ class UniversalFlightEngine {
 
   async updateFlights(homeLat, homeLon, visibleBearings = []) {
     const currentTime = Date.now() / 1000;
-    const { aptCode, aptName, aptLat, aptLon } = getNearestAirport(homeLat, homeLon);
+    const { aptCode, aptName, aptLat, aptLon, isLocalFallback } = getNearestAirport(homeLat, homeLon);
 
     if (currentTime - this.lastApiFetch >= 3.0) {
       let rawList = null;
-      const urls = [
-        `proxy.php?type=flights&lat=${homeLat.toFixed(4)}&lon=${homeLon.toFixed(4)}&radius=${SEARCH_RADIUS_NM}`
-      ];
+      let fetchError = null;
+      const url = `proxy.php?type=flights&lat=${homeLat.toFixed(4)}&lon=${homeLon.toFixed(4)}&radius=${SEARCH_RADIUS_NM}`;
 
-      for (const url of urls) {
-        try {
-          const r = await fetchWithTimeout(url, 4500);
-          if (r.ok) {
-            const data = await r.json();
-            rawList = data.ac || data.aircraft || null;
-            if (rawList !== null) {
-              this.lastApiFetch = currentTime;
-              break;
-            }
+      try {
+        const r = await this.fetchImpl(url, 4500);
+        if (r.ok) {
+          const data = await r.json();
+          rawList = data.ac || data.aircraft || null;
+          if (rawList !== null) {
+            this.lastApiFetch = currentTime;
+            this.lastFetchOk = true;
+            this.lastError = null;
+          } else {
+            fetchError = "ADS-Bデータの形式が不正です";
           }
-        } catch (_) {
-          continue;
+        } else {
+          fetchError = `ADS-B取得エラー (HTTP ${r.status})`;
         }
+      } catch (err) {
+        fetchError = err?.name === "AbortError" ? "ADS-B取得タイムアウト" : "ADS-Bサーバー通信エラー";
+      }
+
+      if (rawList === null && fetchError) {
+        this.lastFetchOk = false;
+        this.lastError = fetchError;
       }
 
       if (rawList !== null) {
@@ -251,13 +348,14 @@ class UniversalFlightEngine {
           const isNearApt = distApt <= 20.0 && altBaro <= 6500;
 
           parsedList.push({
-            raw, cs, gs, altBaro, distHome, bearingHome, isNearApt
+            raw, lat, lon, cs, gs, altBaro, distHome, bearingHome, isNearApt
           });
         }
 
         // 2. ルート未取得のコールサインを優先度順に最大4件だけ取得
+        const nowMs = Date.now();
         const uncached = parsedList
-          .filter(item => !this.routeCache.has(item.cs))
+          .filter(item => !this._getCachedRoute(item.cs, nowMs).hit)
           .sort((a, b) => (b.isNearApt - a.isNearApt) || (a.distHome - b.distHome))
           .slice(0, MAX_ROUTE_LOOKUPS_PER_TICK);
 
@@ -268,15 +366,15 @@ class UniversalFlightEngine {
 
         // 3. 追跡テーブルへ反映
         for (const item of parsedList) {
-          const { raw, cs, gs, altBaro, distHome, bearingHome, isNearApt } = item;
+          const { raw, lat, lon, cs, gs, altBaro, distHome, bearingHome, isNearApt } = item;
           const vr = Math.floor(raw.baro_rate ?? raw.geom_rate ?? raw.vert_rate ?? 0);
           const track = raw.track ?? raw.true_heading ?? null;
           const hexId = String(raw.hex || cs).trim();
           const compassHome = degToCompassCode(bearingHome);
-          const apiRoute = this.routeCache.get(cs) ?? null;
+          const apiRoute = this._getCachedRoute(cs).value;
 
           let isTargetApt = false;
-          if (apiRoute && apiRoute.includes(aptCode)) {
+          if (!isLocalFallback && apiRoute && apiRoute.split(" > ").includes(aptCode)) {
             isTargetApt = true;
           } else if (isNearApt) {
             isTargetApt = true;
@@ -308,6 +406,8 @@ class UniversalFlightEngine {
 
           this.trackedFlights.set(cs, {
             hex: hexId,
+            lat: lat,
+            lon: lon,
             callsign: cs,
             airline: alInfo.name,
             airline_code: alInfo.code,
@@ -320,6 +420,7 @@ class UniversalFlightEngine {
             gs: gs,
             track: track,
             distance: Math.round(distHome * 10) / 10,
+            distance_raw: distHome,
             compass: COMPASS_MAP[compassHome] || compassHome,
             compass_code: compassHome,
             bearing: bearingHome,
@@ -356,15 +457,34 @@ class UniversalFlightEngine {
       }
     }
 
-    windowF.sort((a, b) => a.distance - b.distance);
-    otherF.sort((a, b) => a.distance - b.distance);
+    windowF.sort((a, b) => a.distance_raw - b.distance_raw);
+    otherF.sort((a, b) => a.distance_raw - b.distance_raw);
 
     return {
       window_flights: windowF,
       other_flights: otherF.slice(0, 10),
       weather: weatherData,
       apt_code: aptCode,
-      apt_name: aptName
+      apt_name: aptName,
+      api_ok: this.lastFetchOk,
+      api_error: this.lastError
     };
   }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    SEARCH_RADIUS_NM,
+    FLIGHT_HOLD_SEC,
+    WMO_CODES,
+    MAJOR_AIRPORTS,
+    AIRLINE_DATA,
+    AIRCRAFT_MAP,
+    calcGeoMetrics,
+    degToCompassCode,
+    degToCompass16,
+    getNearestAirport,
+    describeWeatherCode,
+    UniversalFlightEngine
+  };
 }

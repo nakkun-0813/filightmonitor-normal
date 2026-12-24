@@ -1,19 +1,59 @@
-name: Deploy to Sakura via FTPS
+name: Check and Deploy to Sakura via FTPS
 
 on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 jobs:
-  deploy:
+  check:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install lftp
-        run: sudo apt-get update && sudo apt-get install -y lftp
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Install PHP CLI for lint
+        run: sudo apt-get update && sudo apt-get install -y php-cli
+
+      - name: Lint PHP
+        run: php -l templates/proxy.php
+
+      - name: Check JS syntax and run JS tests
+        run: |
+          node --check templates/flight-engine.js
+          node --test tests/flight-engine.test.mjs
+
+      - name: Run Python tests
+        run: |
+          python -m py_compile constants.py engine.py main.py
+          python -m unittest discover -s tests -p "test_*.py" -v
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install lftp and CA certificates
+        run: sudo apt-get update && sudo apt-get install -y lftp ca-certificates
+
+      - name: Inject commit SHA cache-buster into board.html
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          sed -i "s/flight-engine\.js?v=[^\"']*/flight-engine.js?v=${SHORT_SHA}/g" templates/board.html
 
       - name: Sync files via FTPS
         env:
@@ -24,7 +64,8 @@ jobs:
           lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" <<EOF
           set ftp:ssl-force true
           set ftp:ssl-protect-data true
-          set ssl:verify-certificate no
+          set ssl:verify-certificate yes
+          set ssl:ca-file /etc/ssl/certs/ca-certificates.crt
           set ftp:prefer-epsv false
           set net:timeout 30
           set net:max-retries 3

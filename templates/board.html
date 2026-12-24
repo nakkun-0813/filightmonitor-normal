@@ -6,15 +6,16 @@
     <title>UNIVERSAL FLIGHT BOARD</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="flight-engine.js?v=2"></script>
+    <script src="flight-engine.js?v=3"></script>
     <style>
         body { background-color: #030712; color: #f1f5f9; font-family: 'Courier New', Courier, monospace, sans-serif; margin: 0; padding: 12px; height: 100vh; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; }
         header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #1f2937; padding-bottom: 8px; margin-bottom: 12px; flex-shrink: 0; gap: 10px; flex-wrap: wrap; }
         .header-left { display: flex; align-items: center; gap: 12px; }
-        .live-dot { width: 10px; height: 10px; background-color: #10b981; border-radius: 50%; box-shadow: 0 0 10px #10b981; animation: pulse 1.6s infinite; flex-shrink: 0; }
+        .live-dot { width: 10px; height: 10px; background-color: #10b981; border-radius: 50%; box-shadow: 0 0 10px #10b981; animation: pulse 1.6s infinite; flex-shrink: 0; transition: background-color 0.3s ease, box-shadow 0.3s ease; }
+        .live-dot.error { background-color: #ef4444; box-shadow: 0 0 10px #ef4444; }
         @keyframes pulse { 0% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.85); } 100% { opacity: 1; transform: scale(1); } }
         h1 { margin: 0; font-size: 19px; color: #fbbf24; letter-spacing: 2px; text-shadow: 0 0 12px rgba(251, 191, 36, 0.4); white-space: nowrap; }
-        
+
         .location-controls { display: flex; gap: 4px; align-items: center; background: #0b0f19; padding: 4px 10px; border-radius: 6px; border: 1px solid #1f2937; }
         .location-controls input { width: 72px; background: #020617; border: 1px solid #374151; color: #fff; font-size: 12px; padding: 4px; border-radius: 3px; text-align: center; }
         .location-controls .btn-update { background: #0284c7; color: white; border: none; padding: 4px 8px; font-size: 11px; border-radius: 3px; cursor: pointer; font-weight: bold; }
@@ -22,35 +23,36 @@
         .location-controls .btn-gps { background: #059669; color: white; border: none; padding: 4px 6px; font-size: 11px; border-radius: 3px; cursor: pointer; }
         .btn-setup { background: #1f2937; color: #9ca3af; text-decoration: none; padding: 4px 7px; font-size: 11px; border-radius: 3px; border: 1px solid #374151; }
         .btn-setup:hover { color: #fff; border-color: #6b7280; }
-        
+
         .header-right { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
         .weather-panel { display: flex; gap: 12px; background: rgba(17, 24, 39, 0.6); padding: 6px 12px; border-radius: 6px; border: 1px solid #1f2937; font-size: 13px; color: #93c5fd; font-weight: bold; }
         .weather-item span { color: #e2e8f0; margin-left: 4px; }
         .status { font-size: 12px; color: #6b7280; }
-        
+        .status.error { color: #f87171; }
+
         .main-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(340px, 1fr); gap: 16px; flex-grow: 1; min-height: 0; }
         .left-column { display: flex; flex-direction: column; gap: 12px; min-height: 0; height: 100%; overflow-y: auto; }
         .right-sidebar { display: flex; flex-direction: column; gap: 12px; min-height: 0; height: 100%; }
-        
+
         .flap-card { background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 10px 25px rgba(0,0,0,0.8); padding: 14px 18px; flex-shrink: 0; }
         .flap-card.primary { border-color: #d97706; }
         .top-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px dashed #1f2937; padding-bottom: 6px; flex-wrap: wrap; gap: 4px; }
         .flight-phase-badge { background: #111827; color: #38bdf8; border: 1px solid #374151; padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: bold; letter-spacing: 1px; }
         .airline-logo { display: inline-block; padding: 2px 7px; border-radius: 3px; font-size: 11px; font-weight: bold; color: #ffffff; margin-right: 6px; }
-        
+
         .splitflap-display { display: inline-flex; gap: 3px; background: #000000; padding: 6px 8px; border-radius: 4px; border: 1px solid #262626; box-shadow: inset 0 0 10px rgba(0,0,0,0.9); perspective: 400px; max-width: 100%; overflow-x: auto; }
         .flap-char { position: relative; width: 24px; height: 40px; background: #141414; color: #fbbf24; font-size: 24px; font-weight: bold; text-align: center; line-height: 40px; border-radius: 3px; box-shadow: 0 2px 4px rgba(0,0,0,0.8); overflow: hidden; flex-shrink: 0; }
         .flap-char::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, 0.9); border-bottom: 1px solid rgba(255, 255, 255, 0.12); z-index: 5; }
         .flap-char.flip { animation: flipAnim 0.35s cubic-bezier(0.4, 0.0, 0.2, 1); }
         @keyframes flipAnim { 0% { transform: rotateX(0deg); } 50% { transform: rotateX(-90deg); } 100% { transform: rotateX(0deg); } }
-        
+
         .details-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; background: #000000; padding: 8px 10px; border-radius: 4px; border: 1px solid #1f2937; }
         .detail-label { font-size: 9px; color: #6b7280; text-align: center; margin-bottom: 2px; }
         .detail-value { font-size: 13px; color: #f3f4f6; font-weight: bold; text-align: center; }
-        
+
         .radar-panel { background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; align-items: center; box-shadow: 0 8px 20px rgba(0,0,0,0.7); flex-shrink: 0; }
         .radar-title { font-size: 12px; color: #38bdf8; font-weight: bold; margin-bottom: 10px; border-bottom: 1px solid #1f2937; padding-bottom: 4px; width: 100%; text-align: center; }
-        
+
         .radar-screen { width: 85%; max-width: 340px; min-width: 240px; aspect-ratio: 1 / 1; border: 3px solid #0f172a; border-radius: 50%; position: relative; overflow: hidden; box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.9), 0 0 10px rgba(56, 189, 248, 0.2); }
         #radar-map { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; opacity: 0.5; filter: brightness(80%) contrast(120%); }
         .radar-grid-rings { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 50%; background-image: repeating-radial-gradient(transparent, transparent 15%, rgba(56, 189, 248, 0.15) 15.5%, transparent 16%); z-index: 5; pointer-events: none; }
@@ -59,7 +61,7 @@
         .radar-center { position: absolute; top: 50%; left: 50%; width: 5px; height: 5px; background: #38bdf8; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 10px #38bdf8; z-index: 20; pointer-events: none; }
         .radar-sweep { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 50%; background: conic-gradient(from 0deg, rgba(56,189,248,0.7) 0deg, rgba(56,189,248,0.1) 60deg, transparent 90deg, transparent 360deg); animation: scan 4s linear infinite; pointer-events: none; z-index: 10; }
         @keyframes scan { to { transform: rotate(360deg); } }
-        
+
         /* 飛行機アイコン（SVG）用スタイル */
         .radar-blip {
             position: absolute;
@@ -67,7 +69,7 @@
             height: 14px;
             color: #94a3b8;
             transform: translate(-50%, -50%);
-            transition: transform 0.6s ease;
+            transition: left 0.8s linear, top 0.8s linear, transform 0.6s ease;
             z-index: 15;
             display: flex;
             align-items: center;
@@ -86,8 +88,20 @@
             height: 22px;
             filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.95));
         }
-        .radar-label { position: absolute; font-size: 10px; color: #7dd3fc; background: rgba(2, 6, 23, 0.85); padding: 2px 4px; border: 1px solid rgba(56, 189, 248, 0.3); z-index: 16; transform: translate(11px, -11px); border-radius: 2px; }
-        
+        .radar-label {
+            position: absolute;
+            font-size: 10px;
+            color: #7dd3fc;
+            background: rgba(2, 6, 23, 0.85);
+            padding: 2px 4px;
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            z-index: 16;
+            transform: translate(11px, -11px);
+            border-radius: 2px;
+            transition: left 0.8s linear, top 0.8s linear;
+            pointer-events: none;
+        }
+
         .other-flights-panel { background: #0b0f19; border: 2px solid #1f2937; border-radius: 6px; padding: 10px; flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; min-height: 150px; }
         .other-flight-item { background: #020617; border: 1px solid #1f2937; border-radius: 4px; padding: 8px; margin-bottom: 6px; display: flex; flex-direction: column; font-size: 11px; }
         .other-badge { display: inline-block; padding: 1px 5px; border-radius: 2px; font-size: 10px; font-weight: bold; color: #fff; margin-right: 4px; }
@@ -106,13 +120,13 @@
 <body>
     <header>
         <div class="header-left">
-            <div class="live-dot"></div>
+            <div class="live-dot" id="live-dot"></div>
             <div>
                 <h1 id="board-title">UNIVERSAL FLIGHT BOARD</h1>
                 <div class="status" id="provider-status">接続中...</div>
             </div>
         </div>
-        
+
         <div class="location-controls">
             <span style="font-size: 11px; color:#9ca3af; font-weight:bold;">観測地:</span>
             <input type="text" id="board-lat" inputmode="decimal" placeholder="緯度">
@@ -138,7 +152,7 @@
 
         <div class="right-sidebar">
             <div class="radar-panel">
-                <div class="radar-title">📡 ターミナルレーダー</div>
+                <div class="radar-title">📡 ターミナルレーダー (15NM / 約27.8km)</div>
                 <div class="radar-screen" id="radar-screen">
                     <div id="radar-map"></div>
                     <div class="radar-grid-rings"></div>
@@ -159,9 +173,11 @@
         </div>
     </div>
 
-    <div class="credits">Data: airplanes.live / adsb.lol / adsbdb.com | Weather: Open-Meteo.com | Map: Esri, HERE, Garmin, © OpenStreetMap contributors</div>
+    <div class="credits">Data: opendata.adsb.fi / adsb.lol / airplanes.live / adsbdb.com | Weather: Open-Meteo.com | Map: Esri, HERE, Garmin, © OpenStreetMap contributors</div>
 
     <script>
+        const RADAR_RADIUS_KM = SEARCH_RADIUS_NM * 1.852; // 15 NM = 27.78 km
+
         function escapeHtml(str) {
             return String(str ?? "")
                 .replace(/&/g, "&amp;")
@@ -187,20 +203,23 @@
             lat = "34.7855";
             lon = "135.4382";
         }
-        
+
         document.getElementById('board-lat').value = lat;
         document.getElementById('board-lon').value = lon;
 
-        setInterval(() => {
+        function updateClock() {
             document.getElementById('clock').innerText = new Date().toTimeString().split(' ')[0];
-        }, 1000);
+        }
+        updateClock();
+        setInterval(updateClock, 1000);
 
-        let lastRoutes = {};
+        let lastRoutes = new Map();
         let updateTimer = null;
         let isUpdating = false;
         const flightEngine = new UniversalFlightEngine();
 
-        // 機体ごとの直前座標と機首角度を保持するマップ
+        // 機体ごとのDOM要素・直前座標・連続回転角度を保持するマップ
+        const blipNodes = new Map();
         const prevBlipPos = new Map();
         const lastHeadings = new Map();
 
@@ -208,6 +227,18 @@
         const PLANE_SVG = `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>`;
 
         let map = null;
+
+        function fitRadarMapBounds(numLat, numLon) {
+            if (!map) return;
+            const dLat = RADAR_RADIUS_KM / 111.32;
+            const cosLat = Math.max(Math.cos(numLat * Math.PI / 180), 0.01);
+            const dLon = RADAR_RADIUS_KM / (111.32 * cosLat);
+            map.fitBounds(
+                [[numLat - dLat, numLon - dLon], [numLat + dLat, numLon + dLon]],
+                { padding: [0, 0], animate: false }
+            );
+        }
+
         function initRadarMap(cLat, cLon) {
             const numLat = parseFloat(cLat);
             const numLon = parseFloat(cLon);
@@ -217,19 +248,90 @@
                 map = L.map('radar-map', {
                     center: [numLat, numLon],
                     zoom: 10,
+                    zoomSnap: 0,
+                    zoomDelta: 0,
                     zoomControl: false,
                     attributionControl: false,
                     dragging: false,
                     scrollWheelZoom: false,
                     doubleClickZoom: false,
-                    boxZoom: false
+                    boxZoom: false,
+                    keyboard: false,
+                    touchZoom: false
                 });
                 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
                     maxZoom: 16
                 }).addTo(map);
+                fitRadarMapBounds(numLat, numLon);
+
+                if (typeof ResizeObserver !== 'undefined') {
+                    const radarEl = document.getElementById('radar-screen');
+                    new ResizeObserver(() => {
+                        if (!map) return;
+                        map.invalidateSize({ animate: false });
+                        const curLat = parseFloat(lat);
+                        const curLon = parseFloat(lon);
+                        if (isValidCoord(curLat, curLon)) {
+                            fitRadarMapBounds(curLat, curLon);
+                        }
+                    }).observe(radarEl);
+                }
             } else {
-                map.setView([numLat, numLon], 10);
+                fitRadarMapBounds(numLat, numLon);
             }
+        }
+
+        function clearRadarBlips() {
+            for (const { blipEl, labelEl } of blipNodes.values()) {
+                blipEl.remove();
+                if (labelEl) labelEl.remove();
+            }
+            blipNodes.clear();
+            prevBlipPos.clear();
+            lastHeadings.clear();
+        }
+
+        function computeSmoothHeading(key, targetDeg) {
+            const prev = lastHeadings.get(key);
+            if (prev === undefined) {
+                lastHeadings.set(key, targetDeg);
+                return targetDeg;
+            }
+            const delta = (((targetDeg - prev) % 360) + 540) % 360 - 180;
+            const next = prev + delta;
+            lastHeadings.set(key, next);
+            return next;
+        }
+
+        function projectToRadarPercent(f) {
+            const radarEl = document.getElementById('radar-screen');
+            const w = radarEl.clientWidth;
+            const h = radarEl.clientHeight;
+            let x, y;
+
+            if (map && f.lat != null && f.lon != null && w > 0 && h > 0) {
+                const pt = map.latLngToContainerPoint([f.lat, f.lon]);
+                x = (pt.x / w) * 100;
+                y = (pt.y / h) * 100;
+            } else {
+                const distKm = f.distance_raw ?? f.distance ?? 0;
+                const bearingDeg = f.bearing ?? 0;
+                const r = (distKm / RADAR_RADIUS_KM) * 50;
+                const rad = (bearingDeg - 90) * (Math.PI / 180);
+                x = 50 + r * Math.cos(rad);
+                y = 50 + r * Math.sin(rad);
+            }
+
+            // レーダー円の内側（半径46%以内）へクランプして見切れを防止
+            const dx = x - 50;
+            const dy = y - 50;
+            const distPct = Math.hypot(dx, dy);
+            if (distPct > 46) {
+                const scale = 46 / distPct;
+                x = 50 + dx * scale;
+                y = 50 + dy * scale;
+            }
+            return { x, y };
         }
 
         function updateLocation() {
@@ -256,8 +358,8 @@
             flightEngine.trackedFlights.clear();
             flightEngine.lastApiFetch = 0;
             flightEngine.lastWeatherFetch = 0;
-            prevBlipPos.clear();
-            lastHeadings.clear();
+            lastRoutes.clear();
+            clearRadarBlips();
 
             initRadarMap(lat, lon);
             scheduleNextUpdate(0);
@@ -273,19 +375,27 @@
             }
         }
 
-        function renderFlap(text, id) {
+        function renderFlap(text, key) {
             const padded = String(text ?? "").padEnd(12, ' ').slice(0, 12);
-            const prev = lastRoutes[id] || "";
+            const prev = lastRoutes.get(key) || "";
             let html = '<div class="splitflap-display">';
             for (let i = 0; i < padded.length; i++) {
                 const char = padded[i];
-                const cls = (prev[i] !== char) ? 'flip' : '';
+                const cls = (prev !== "" && prev[i] !== char) ? 'flip' : '';
                 const safeChar = char === ' ' ? '&nbsp;' : escapeHtml(char);
                 html += `<div class="flap-char ${cls}">${safeChar}</div>`;
             }
             html += '</div>';
-            lastRoutes[id] = padded;
+            lastRoutes.set(key, padded);
             return html;
+        }
+
+        function setConnectionStatus(isOk, text) {
+            const dot = document.getElementById('live-dot');
+            const statusEl = document.getElementById('provider-status');
+            dot.classList.toggle('error', !isOk);
+            statusEl.classList.toggle('error', !isOk);
+            statusEl.innerText = text;
         }
 
         function scheduleNextUpdate(delayMs = 3000) {
@@ -303,13 +413,17 @@
                 if (!isValidCoord(numLat, numLon)) return;
 
                 const data = await flightEngine.updateFlights(numLat, numLon, bearings);
-                
+
                 document.getElementById('board-title').innerText = `${data.apt_code} FLIGHT BOARD`;
-                document.getElementById('provider-status').innerText = `BASE: ${data.apt_name}周辺 (対象: ${data.window_flights.length}機)`;
-                
+                if (data.api_ok === false) {
+                    setConnectionStatus(false, `${data.api_error || '通信エラー'}（再試行中... / 対象: ${data.window_flights.length}機）`);
+                } else {
+                    setConnectionStatus(true, `BASE: ${data.apt_name}周辺 (対象: ${data.window_flights.length}機)`);
+                }
+
                 if (data.weather) {
                     document.getElementById('weather-panel').innerHTML = `
-                        <div class="weather-item">☁️ <span>${escapeHtml(data.weather.condition ?? '快晴')}</span></div>
+                        <div class="weather-item">☁️ <span>${escapeHtml(data.weather.condition ?? '--')}</span></div>
                         <div class="weather-item">🌡️ <span>${escapeHtml(data.weather.temp ?? '--')}℃</span></div>
                         <div class="weather-item">💧 <span>${escapeHtml(data.weather.humidity ?? '--')}%</span></div>
                         <div class="weather-item">🌬️ <span>${escapeHtml(data.weather.wind_dir ?? '')} ${escapeHtml(data.weather.wind_speed ?? '--')}m/s</span></div>
@@ -320,71 +434,94 @@
                 const radar = document.getElementById('radar-screen');
                 const otherList = document.getElementById('other-flights-list');
                 document.getElementById('other-count').innerText = data.other_flights.length;
-                
-                radar.querySelectorAll('.radar-blip, .radar-label').forEach(b => b.remove());
 
                 const activeKeys = new Set();
 
-                const drawBlip = (f, isTarget, isPrimary) => {
-                    const distKm = f.distance ?? 0;
-                    const bearingDeg = f.bearing ?? 0;
+                const upsertBlip = (f, isTarget, isPrimary) => {
                     const altVal = f.alt ?? 0;
-                    const key = f.hex || f.icao || f.callsign || `${bearingDeg}_${distKm}`;
+                    const key = f.hex || f.icao || f.callsign || `${f.bearing ?? 0}_${f.distance ?? 0}`;
                     activeKeys.add(key);
 
-                    const r = Math.min(distKm / 27.7, 0.90) * 50;
-                    const rad = (bearingDeg - 90) * (Math.PI / 180);
-                    const x = 50 + r * Math.cos(rad);
-                    const y = 50 + r * Math.sin(rad);
+                    const { x, y } = projectToRadarPercent(f);
 
                     // 1. データ自体に方位角があれば優先利用
-                    let heading = f.track ?? f.heading ?? f.true_heading ?? f.dir ?? null;
+                    let rawHeading = f.track ?? f.heading ?? f.true_heading ?? f.dir ?? null;
 
                     // 2. ない場合は前回座標からの移動ベクトルで方位角を自動計算
-                    if (heading === null || heading === undefined) {
+                    let heading;
+                    if (rawHeading === null || rawHeading === undefined) {
                         const prev = prevBlipPos.get(key);
                         if (prev) {
                             const dx = x - prev.x;
                             const dy = y - prev.y;
                             if (Math.hypot(dx, dy) > 0.05) {
                                 const calcDeg = (Math.atan2(dy, dx) * (180 / Math.PI)) + 90;
-                                lastHeadings.set(key, calcDeg);
+                                heading = computeSmoothHeading(key, calcDeg);
+                            } else {
+                                heading = lastHeadings.get(key) ?? 0;
                             }
+                        } else {
+                            heading = lastHeadings.get(key) ?? 0;
                         }
-                        heading = lastHeadings.get(key) ?? 0;
                     } else {
-                        lastHeadings.set(key, heading);
+                        heading = computeSmoothHeading(key, Number(rawHeading));
                     }
                     prevBlipPos.set(key, { x, y });
-                    
-                    const b = document.createElement('div');
-                    b.className = `radar-blip ${isTarget ? 'tgt' : ''} ${isPrimary ? 'primary' : ''}`;
-                    b.style.left = `${x}%`;
-                    b.style.top = `${y}%`;
-                    b.style.transform = `translate(-50%, -50%) rotate(${heading}deg)`;
-                    b.innerHTML = PLANE_SVG;
-                    radar.appendChild(b);
-                    
+
+                    let node = blipNodes.get(key);
+                    if (!node) {
+                        const blipEl = document.createElement('div');
+                        blipEl.innerHTML = PLANE_SVG;
+                        radar.appendChild(blipEl);
+                        node = { blipEl, labelEl: null };
+                        blipNodes.set(key, node);
+                    }
+
+                    node.blipEl.className = `radar-blip${isTarget ? ' tgt' : ''}${isPrimary ? ' primary' : ''}`;
+                    node.blipEl.style.left = `${x}%`;
+                    node.blipEl.style.top = `${y}%`;
+                    node.blipEl.style.transform = `translate(-50%, -50%) rotate(${heading}deg)`;
+
                     if (isTarget) {
-                        const l = document.createElement('div');
-                        l.className = 'radar-label';
-                        l.style.left = `${x}%`;
-                        l.style.top = `${y}%`;
-                        l.innerHTML = `${escapeHtml(f.callsign)}<br><span style="color:#fbbf24">${escapeHtml(altVal)}ft</span>`;
-                        radar.appendChild(l);
+                        if (!node.labelEl) {
+                            const labelEl = document.createElement('div');
+                            labelEl.className = 'radar-label';
+                            radar.appendChild(labelEl);
+                            node.labelEl = labelEl;
+                        }
+                        node.labelEl.style.left = `${x}%`;
+                        node.labelEl.style.top = `${y}%`;
+                        node.labelEl.innerHTML = `${escapeHtml(f.callsign)}<br><span style="color:#fbbf24">${escapeHtml(altVal)}ft</span>`;
+                    } else if (node.labelEl) {
+                        node.labelEl.remove();
+                        node.labelEl = null;
                     }
                 };
 
-                data.other_flights.forEach(f => drawBlip(f, false, false));
-                data.window_flights.forEach((f, i) => drawBlip(f, true, i === 0));
+                data.other_flights.forEach(f => upsertBlip(f, false, false));
+                data.window_flights.forEach((f, i) => upsertBlip(f, true, i === 0));
 
-                // レーダー圏外に出た機体の履歴を掃除
-                for (const key of prevBlipPos.keys()) {
+                // レーダー圏外に出た機体のDOM・履歴を掃除
+                for (const [key, node] of blipNodes.entries()) {
                     if (!activeKeys.has(key)) {
+                        node.blipEl.remove();
+                        if (node.labelEl) node.labelEl.remove();
+                        blipNodes.delete(key);
                         prevBlipPos.delete(key);
                         lastHeadings.delete(key);
                     }
                 }
+
+                // 表示中のコールサイン以外のルート履歴を掃除
+                const activeCallsigns = new Set(data.window_flights.map(f => f.callsign));
+                for (const cs of lastRoutes.keys()) {
+                    if (!activeCallsigns.has(cs)) {
+                        lastRoutes.delete(cs);
+                    }
+                }
+
+                const prevBoardScroll = container.scrollTop;
+                const prevOtherScroll = otherList.scrollTop;
 
                 if (data.window_flights.length === 0) {
                     container.innerHTML = `<div class="standby-board"><div style="color:#38bdf8;font-size:18px;font-weight:bold;">🪟 視界内はクリアです</div><div style="color:#9ca3af;font-size:12px;margin-top:6px;">現在、指定方角に${escapeHtml(data.apt_name)}発着便は見当たりません</div></div>`;
@@ -401,7 +538,7 @@
                                 </div>
                             </div>
                             <div style="font-size: 9px; color: #6b7280; margin-bottom:4px;">FLIGHT ROUTE</div>
-                            <div>${renderFlap(f.route, `slot_${i}`)}</div>
+                            <div>${renderFlap(f.route, f.callsign)}</div>
                             <div class="details-grid">
                                 <div><div class="detail-label">AIRCRAFT</div><div class="detail-value" style="color:#38bdf8;">${escapeHtml(f.model ?? '---')}</div></div>
                                 <div><div class="detail-label">ALTITUDE</div><div class="detail-value">${escapeHtml(f.alt ?? '--')} ft</div></div>
@@ -421,7 +558,7 @@
                     <div class="other-flight-item">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
                             <div>
-                                <span class="other-badge" style="background:${escapeHtml(f.color ?? '#3b82f6')};">${escapeHtml(f.airline_code ?? 'FLT')}</span> 
+                                <span class="other-badge" style="background:${escapeHtml(f.color ?? '#3b82f6')};">${escapeHtml(f.airline_code ?? 'FLT')}</span>
                                 <span style="color:#f8fafc;font-weight:bold;">${escapeHtml(f.callsign ?? 'N/A')}</span>
                                 <span style="color:#9ca3af;font-size:10px;margin-left:4px;">${escapeHtml(f.airline ?? '')}</span>
                                 ${holdBadge}
@@ -439,14 +576,18 @@
                     `;
                 }).join('');
 
+                container.scrollTop = prevBoardScroll;
+                otherList.scrollTop = prevOtherScroll;
+
             } catch (e) {
                 console.error(e);
+                setConnectionStatus(false, 'データ更新エラー（再試行中...）');
             } finally {
                 isUpdating = false;
                 scheduleNextUpdate(3000);
             }
         }
-        
+
         initRadarMap(lat, lon);
         update();
     </script>
